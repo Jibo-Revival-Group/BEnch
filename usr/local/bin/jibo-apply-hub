@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+'use strict';
+// jibo-apply-hub <hub.json> <jetstream config>: sets HubClient.override from BEacon's hub.json. hub.json is
+// written by Be (jibo-skill) and this runs as root, so only a plain host name/IP and a port get through.
+var fs = require('fs');
+var hub = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+var host = String(hub.hostname || ''), port = Number(hub.port);
+if (!/^[A-Za-z0-9.-]{1,253}$/.test(host) || !(port >= 1 && port <= 65535 && port === Math.floor(port))) {
+    console.error('jibo-apply-hub: ignoring invalid hub ' + JSON.stringify(hub));
+    process.exit(1);
+}
+var file = process.argv[3];
+var config = JSON.parse(fs.readFileSync(file, 'utf8'));
+var want = { hub_port: port, hub_hostname: host, entrypoint_hostname: host };
+config.HubClient = config.HubClient || {};
+if (JSON.stringify(config.HubClient.override) === JSON.stringify(want)) process.exit(0);
+config.HubClient.override = want;
+var st = fs.statSync(file);
+fs.writeFileSync(file + '.tmp', JSON.stringify(config, null, 4) + '\n');
+fs.chmodSync(file + '.tmp', st.mode & 0o7777);
+if (process.getuid() === 0) fs.chownSync(file + '.tmp', st.uid, st.gid);
+fs.renameSync(file + '.tmp', file);
+console.log('jibo-apply-hub: jetstream now uses ' + host + ':' + port);

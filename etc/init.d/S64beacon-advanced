@@ -1,0 +1,20 @@
+#!/bin/sh
+# BEacon › More › Advanced. Be (jibo-skill) can't remount or run root tools, so it leaves requests in its data
+# folder and this applies them as root: after S63 powers the body boards, before S78 starts jetstream and the body service.
+D=/opt/jibo/Knowledge/beacon
+[ "${1:-start}" = start ] || exit 0
+
+# 5x1 Hub: point jetstream at hub.json's host. Re-applied every boot, so an update that replaces the config keeps it.
+if [ -f $D/hub.json ]; then
+    mount -o remount,rw /usr/local
+    /usr/bin/node /usr/local/bin/jibo-apply-hub $D/hub.json /usr/local/etc/jibo-jetstream-service.json
+fi
+
+# Body firmware: one try per request (the flag goes first so a failing flash can't repeat every boot).
+if [ -f $D/bbfw-update ]; then
+    rm -f $D/bbfw-update
+    echo "$(date) jibo-bbfw-update" > /var/log/jibo-bbfw-update.log
+    PATH=/bin:/usr/bin:/usr/local/bin:/sbin:/usr/sbin /usr/local/bin/jibo-bbfw-update >> /var/log/jibo-bbfw-update.log 2>&1
+    echo "exit $?" >> /var/log/jibo-bbfw-update.log
+fi
+exit 0
