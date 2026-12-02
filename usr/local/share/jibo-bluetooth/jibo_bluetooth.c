@@ -42,7 +42,10 @@
 
 #define STATE_DIR  "/var/jibo/bluetooth"
 #define TLV_PATH   STATE_DIR "/btstack.tlv"
-#define CHIME      "/usr/local/share/jibo-bluetooth/connected.wav"
+#define SOUNDS     "/usr/local/share/jibo-bluetooth/"
+/* BEacon's Etc tab picks the connect sound: jibo (default), lady, custom or off */
+#define CHIME_SETTING "/opt/jibo/Knowledge/beacon/bluetooth-chime"
+#define CHIME_CUSTOM  CHIME_SETTING ".wav"
 #define ENABLED    STATE_DIR "/enabled"
 #define SOCKET_PATH "/tmp/jibo-bluetooth.sock"
 #define GPIO       "80"
@@ -112,8 +115,13 @@ static void handle_media(uint8_t seid, uint8_t * packet, uint16_t size){
 }
 
 static void play_chime(void){
-    if (fork() == 0){
-        execl("/usr/bin/aplay", "aplay", "-q", "-D", "MediaOut", CHIME, (char *) NULL);
+    char choice[16] = "";
+    FILE * f = fopen(CHIME_SETTING, "r");
+    if (f){ if (!fgets(choice, sizeof(choice), f)) choice[0] = 0; fclose(f); }
+    const char * sound = strncmp(choice, "off", 3) == 0 ? NULL : strncmp(choice, "lady", 4) == 0 ? SOUNDS "connected.wav" :
+        strncmp(choice, "custom", 6) == 0 && access(CHIME_CUSTOM, R_OK) == 0 ? CHIME_CUSTOM : SOUNDS "chime.wav";
+    if (sound && fork() == 0){
+        execl("/usr/bin/aplay", "aplay", "-q", "-D", "MediaOut", sound, (char *) NULL);
         _exit(127);
     }
 }

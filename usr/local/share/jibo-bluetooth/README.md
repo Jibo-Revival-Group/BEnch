@@ -10,7 +10,9 @@ Nothing in Jibo's 2017 software uses it except the factory test (`bt_mfg.sh` wit
   - Pairing is Just Works with no PIN, like any speaker. Very old phones that ask for a PIN get 0000.
   - Pairings are kept in `/var/jibo/bluetooth/btstack.tlv`.
 - **When a phone connects:**
-  - Jibo plays `connected.wav` ("The Bluetooth device is connected successfully").
+  - Jibo plays a connect sound, picked in BEacon's Etc tab (`/opt/jibo/Knowledge/beacon/bluetooth-chime`):
+    `jibo` (default, `chime.wav`), `lady` (`connected.wav`, "The Bluetooth device is connected successfully"),
+    `custom` (`bluetooth-chime.wav` next to the setting) or `off`.
   - The phone's audio (SBC) is decoded and piped into `aplay -D MediaOut`.
   - BEam (`beacon/lib/bluetooth.js`) puts him in Bluetooth mode (`@be/bluetooth`): the Bluetooth badge on
     screen, a blue light ring, and no "Hey Jibo". Tap the screen and confirm to disconnect.
