@@ -1,7 +1,8 @@
 #!/bin/sh
 # BEacon › Etc › Advanced Security Mode (root side). While BEacon's advanced-security.json says enabled, only
-# BEacon (TCP 8123) accepts new connections from the network, plus what Jibo needs to stay online and be found:
-# DHCP, mDNS, JiboSync discovery (UDP 8124) and ping. Replies to Jibo's own outgoing connections still come in.
+# what Jibo's features use accepts new connections from the network: BEacon (TCP 8123; BEep, Home Assistant and
+# JiboSync go through it), AirPlay, plus DHCP, mDNS, JiboSync discovery (UDP 8124) and ping. Developer ports
+# (SSH, the service pages, DevTools) are closed. Replies to Jibo's own outgoing connections still come in.
 # If Be or BEacon stays unhealthy for HEALTH_GRACE seconds (Be not loaded, BEacon not answering), SSH (22) opens
 # too so the robot can be diagnosed; it closes again once healthy. Turning the mode off removes every rule.
 D=${ADVSEC_DIR:-/opt/jibo/Knowledge/beacon}
@@ -29,6 +30,9 @@ rules() { # $1 = iptables or ip6tables, $2 = 1 to allow SSH
     $t -A $CHAIN -p udp --dport 5353 -j ACCEPT
     $t -A $CHAIN -p udp --dport 8124 -j ACCEPT
     $t -A $CHAIN -p tcp --dport 8123 -j ACCEPT
+    # AirPlay (skills/music/airplay.conf): RTSP on 5002, audio/control/timing on shairport's default UDP 6001-6010
+    $t -A $CHAIN -p tcp --dport 5002 -j ACCEPT
+    $t -A $CHAIN -p udp --dport 6001:6010 -j ACCEPT
     [ "$2" = 1 ] && $t -A $CHAIN -p tcp --dport 22 -j ACCEPT
     $t -A $CHAIN -j DROP
     $t -C INPUT -j $CHAIN 2>/dev/null || $t -I INPUT 1 -j $CHAIN
