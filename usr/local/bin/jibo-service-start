@@ -8,14 +8,14 @@ case "$service" in
     ssm) /usr/local/bin/jibo-runtime-bootstrap --service ssm --knowledge
          rm -f /run/jibo-runtime-ready  # SSM starts last: services restarted from now on prepare their own state again
          /usr/local/bin/jibo-mic-access || true ;;  # skills' getUserMedia: the live mic, not the Dummy card
-    resolv-watcher|jibo-bluetooth) ;;  # 5x1 helpers with no runtime state to prepare
+    resolv-watcher|jibo-bluetooth|advanced-security) ;;  # 5x1 helpers with no runtime state to prepare
     # At boot S04 already prepared every service (and left this marker); a node start per service cost ~0.75 s each.
     *) [ -e /run/jibo-runtime-ready ] || /usr/local/bin/jibo-runtime-bootstrap --service "$service" ;;
 esac
 # system-manager starts services one at a time, each after the last posts Jibo's startup semaphore. Post it now for
 # 5x1 helpers (they never do: 10 s wait each) and for services nothing waits on at boot, so they start side by side
 # on Jibo's 4 cores (not body/audio/asr/jetstream). exec below keeps this PID.
-case "$service" in resolv-watcher|jibo-bluetooth|jibo-sync-helper|tts|identity|lps|server|monitor|media|security-controller-service|secure-transfer|expression)
+case "$service" in resolv-watcher|jibo-bluetooth|advanced-security|jibo-sync-helper|tts|identity|lps|server|monitor|media|security-controller-service|secure-transfer|expression)
     NODE_PATH=/usr/lib/node_modules /usr/bin/node -e "require('node-semaphore').Semaphore('/jibo-startup-$$.event').post()" || true ;;
 esac
 # expression never comes up if it starts before lps is ready (lps takes ~11 s), so it waits for lps here instead of

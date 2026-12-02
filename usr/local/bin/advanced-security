@@ -1,0 +1,63 @@
+#!/bin/sh
+# BEacon › Etc › Advanced Security Mode (root side). While BEacon's advanced-security.json says enabled, only
+# BEacon (TCP 8123) accepts new connections from the network, plus what Jibo needs to stay online and be found:
+# DHCP, mDNS, JiboSync discovery (UDP 8124) and ping. Replies to Jibo's own outgoing connections still come in.
+# If Be or BEacon stays unhealthy for HEALTH_GRACE seconds (Be not loaded, BEacon not answering), SSH (22) opens
+# too so the robot can be diagnosed; it closes again once healthy. Turning the mode off removes every rule.
+D=${ADVSEC_DIR:-/opt/jibo/Knowledge/beacon}
+INTERVAL=${ADVSEC_INTERVAL:-15}
+HEALTH_GRACE=${ADVSEC_GRACE:-180}
+CHAIN=BEAM_SECURITY
+PATH=/bin:/usr/bin:/sbin:/usr/sbin:/usr/local/bin
+
+enabled() { grep -q '"enabled": *true' "$D/advanced-security.json" 2>/dev/null; }
+# Be has a current skill once it has fully started; /api/status only answers while BEacon (inside Be) runs.
+healthy() { curl -s -m 8 "${ADVSEC_STATUS_URL:-http://127.0.0.1:8123/api/status}" 2>/dev/null | grep -q '"beReady":true'; }
+
+rules() { # $1 = iptables or ip6tables, $2 = 1 to allow SSH
+    t=$1
+    $t -N $CHAIN 2>/dev/null; $t -F $CHAIN
+    $t -A $CHAIN -i lo -j ACCEPT
+    $t -A $CHAIN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    if [ "$t" = iptables ]; then
+        $t -A $CHAIN -p icmp -j ACCEPT
+        $t -A $CHAIN -p udp --dport 68 -j ACCEPT
+    else
+        $t -A $CHAIN -p ipv6-icmp -j ACCEPT   # also neighbour discovery, without which IPv6 stops working
+        $t -A $CHAIN -p udp --dport 546 -j ACCEPT
+    fi
+    $t -A $CHAIN -p udp --dport 5353 -j ACCEPT
+    $t -A $CHAIN -p udp --dport 8124 -j ACCEPT
+    $t -A $CHAIN -p tcp --dport 8123 -j ACCEPT
+    [ "$2" = 1 ] && $t -A $CHAIN -p tcp --dport 22 -j ACCEPT
+    $t -A $CHAIN -j DROP
+    $t -C INPUT -j $CHAIN 2>/dev/null || $t -I INPUT 1 -j $CHAIN
+}
+clear_rules() {
+    for t in iptables ip6tables; do
+        while $t -D INPUT -j $CHAIN 2>/dev/null; do :; done
+        $t -F $CHAIN 2>/dev/null; $t -X $CHAIN 2>/dev/null
+    done
+}
+
+applied=""      # "", "closed" or "ssh"
+bad_since=""    # uptime seconds when the robot was first seen unhealthy
+while :; do
+    if enabled; then
+        now=$(cut -d. -f1 /proc/uptime)
+        if healthy; then bad_since=""; else [ -n "$bad_since" ] || bad_since=$now; fi
+        want=closed
+        [ -n "$bad_since" ] && [ $((now - bad_since)) -ge "$HEALTH_GRACE" ] && want=ssh
+        if [ "$want" != "$applied" ]; then
+            ssh=0; [ $want = ssh ] && ssh=1
+            rules iptables $ssh; rules ip6tables $ssh
+            logger -t advanced-security "ports closed except 8123$( [ $ssh = 1 ] && echo ' and 22 (Be or BEacon unhealthy)')"
+            applied=$want
+        fi
+    elif [ -n "$applied" ] || iptables -n -L $CHAIN >/dev/null 2>&1; then
+        clear_rules; applied=""; bad_since=""
+        logger -t advanced-security "off: all ports open"
+    fi
+    [ "${ADVSEC_ONCE:-0}" = 1 ] && exit 0
+    sleep "$INTERVAL"
+done
