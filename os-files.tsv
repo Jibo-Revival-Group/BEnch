@@ -5551,7 +5551,10 @@ usr/lib/node_modules/@jibo/jibo-log-client/src/log-client-async.js	f	0755	0	0	9a
 usr/lib/node_modules/@jibo/jibo-log-client/src/log-client.js	f	0755	0	0	8a5a1464c02084315c283401adc00416946f380aad1c9e202c19dea752564107
 usr/lib/node_modules/@jibo/jibo-ota-updater	d	0755	0	0	
 usr/lib/node_modules/@jibo/jibo-ota-updater/.npmignore	f	0644	0	0	ece64fe8b1f1745444a726ce7810cdd1005b76c59f83e28fcfd15467e87af548
-usr/lib/node_modules/@jibo/jibo-ota-updater/README.md	f	0644	0	0	b40499607b3bbc768ab45d2e4f928c69008bb0d1b6b93f35043d19bdce7feb28
+usr/lib/node_modules/@jibo/jibo-ota-updater/README.md	f	0644	0	0	b17e9326573a211cfedea1640756faaf7d215bf285c54de471018fe144e27a54
+usr/lib/node_modules/@jibo/jibo-ota-updater/keys	d	0755	0	0	
+usr/lib/node_modules/@jibo/jibo-ota-updater/keys/ota-backup.pem	f	0644	0	0	cc94f5db69d23315ee449bb2d69c9a64bc3f4568a91c3fea0ec91388394f39b4
+usr/lib/node_modules/@jibo/jibo-ota-updater/keys/ota-primary.pem	f	0644	0	0	23c43704331a66ca16e531ac0e7e2da94ef77ecd3bc123138d86b35d2d9f7826
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules	d	0755	0	0	
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/.bin	d	0755	0	0	
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/.bin/uuid	l	0777	0	0	../uuid/bin/uuid
@@ -5588,7 +5591,7 @@ usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-clien
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-client/apis/push-2016-07-29.min.json	f	0644	0	0	2d027c32eddc5605eefefadbae70e05674cfaba7a434a930cd1988f2c9e655c8
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-client/apis/robot-2016-02-25.min.json	f	0644	0	0	e533bd7fa29f5b4e4d70eef2d5015ded3bc99bcbbdc7c99d079746c8b8727cc4
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-client/apis/robotadmin-2016-02-25.min.json	f	0644	0	0	1f12cf5d4f97a1261b91d2a1c500cce3fe0339c597285a5f8cd16894a6710f16
-usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-client/apis/update-2016-03-01.min.json	f	0644	0	0	effb34109073d0319e853c96fac761b09033c6a8c6279f0d36fd4f1ec9001353
+usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-client/apis/update-2016-03-01.min.json	f	0644	0	0	dd4e8d61a5e2c13cd245237ea2fbf4399847b3b7b77c08c7879fc3621b8d8dce
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-client/bower.json	f	0644	0	0	09b98b53800ce522462071e9491d3909aec29a3205417bbdb93a0233d6029b92
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-client/browser.js	f	0644	0	0	ce0bbe9098ed239ed7366237502f352ac09a14fa9005c8ae3eff99a405d1aa7d
 usr/lib/node_modules/@jibo/jibo-ota-updater/node_modules/@jibo/jibo-server-client/clients	d	0755	0	0	
@@ -7059,19 +7062,20 @@ usr/lib/node_modules/@jibo/jibo-ota-updater/src/Installer5.png	f	0644	0	0	c93999
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/Installer5a.png	f	0644	0	0	a146820316fdd7d7b5a376257c5246efaa0c5ab64b818fbe97a80691407c8228
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/Installer6.png	f	0644	0	0	49c2abad05c29cf18485b62c49e37cc187cc04aa8e2a08b5bfb9091500f6903b
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/Installer6a.png	f	0644	0	0	c3b51ee310b4c4551260c61e788922040c991a1810e44f971501d3d03c8bbeff
-usr/lib/node_modules/@jibo/jibo-ota-updater/src/apply-update.js	f	0755	0	0	e348ec59be7bd5352016e073fc632ade0e08065b5d8095107427800fa37dc836
+usr/lib/node_modules/@jibo/jibo-ota-updater/src/apply-update.js	f	0755	0	0	f3ed120ca7052b9c0d55c8ef5c143f083ac637f6dc200206ba7d8a594fa85b5a
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/apply_bootloader.js	f	0644	0	0	4cde3ecdc961df96a0b454f5ad48beb51c7b8533b801885b4916a6340e818b2e
-usr/lib/node_modules/@jibo/jibo-ota-updater/src/apply_common.js	f	0644	0	0	44a0d69a9690ee66d3e810942364e752a5723adc292da24a04cee228515d5724
+usr/lib/node_modules/@jibo/jibo-ota-updater/src/apply_common.js	f	0644	0	0	4533b5cfc15ab647b606777cd6d895441e0fe714b1aac80f3e25195709c2e6c7
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/apply_os.js	f	0644	0	0	0ed80c3aa979ac1f48bca58ee4322ef36da62f729f873704edf6354ccf0a1846
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/apply_services.js	f	0644	0	0	ba0391e2405126fbf239dd80367f7745c25de8a8b0aaae01ff29df4de10263a9
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/apply_skill.js	f	0644	0	0	b3ab396387eb0e6eaeb26c75606f7b9c9d092e92e9e818bfc6cb68e0d930496d
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/create-update.js	f	0644	0	0	829f627f7f15bfa60f02c4bf632e5bbf6e09f1b7daa818e130ab9dec43d13f2d
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/download-update.js	f	0755	0	0	33f6db1496baa3abd506a2ba9dad9b5cdf7567341e3e292e42cb3ed6f016003c
-usr/lib/node_modules/@jibo/jibo-ota-updater/src/get-update.js	f	0755	0	0	214a93074064eecfd27c8d50acd6f2807f3d6ed47af46fbec8dfa979b1ac8540
+usr/lib/node_modules/@jibo/jibo-ota-updater/src/get-update.js	f	0755	0	0	da5ceec9ea7f99bf0b5e5e5dbe6b80eb3f90abad569da17090e0e37eccdd9f6d
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/gui.js	f	0644	0	0	ece44c43e7bdc11b63054be463321e9bb46c13510c3a57d2fd5222c725881bb2
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/list-updates.js	f	0755	0	0	dff4952c4da67efb092f45969c3f1d0995e3f92ccb693d6abcc0fced1daf7a41
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/package-update.js	f	0644	0	0	3426020eb46e33df49bc67b16ec217e4906e2c59fde5794259522802eff816df
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/remove-update.js	f	0644	0	0	2936777a6f7f3717f8c4733446f3e27e1aec326e458c11b6b2d37a0539d7f6b2
+usr/lib/node_modules/@jibo/jibo-ota-updater/src/signature.js	f	0644	0	0	222197f9b723ab42ffcb23717bf08af458200a31fd17906a895b17b4ba0fda19
 usr/lib/node_modules/@jibo/jibo-ota-updater/src/work_state.js	f	0644	0	0	d01482fb66e65a4d08feb60a06934f0ac7a5af1536aa9680af681d1b5ca9eb07
 usr/lib/node_modules/@jibo/jibo-server-client	d	0755	0	0	
 usr/lib/node_modules/@jibo/jibo-server-client/LICENSE.txt	f	0644	0	0	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
