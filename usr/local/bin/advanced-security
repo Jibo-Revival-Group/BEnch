@@ -19,7 +19,10 @@ rules() { # $1 = iptables or ip6tables, $2 = 1 to allow SSH
     t=$1
     $t -N $CHAIN 2>/dev/null; $t -F $CHAIN
     $t -A $CHAIN -i lo -j ACCEPT
-    $t -A $CHAIN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    # Replies to Jibo's own connections only (REPLY direction): a session someone opened to a now-closed port before
+    # the mode came on (SSH, DevTools) is cut instead of being let through as ESTABLISHED.
+    $t -A $CHAIN -m conntrack --ctstate ESTABLISHED --ctdir REPLY -j ACCEPT
+    $t -A $CHAIN -m conntrack --ctstate RELATED -j ACCEPT
     if [ "$t" = iptables ]; then
         $t -A $CHAIN -p icmp -j ACCEPT
         $t -A $CHAIN -p udp --dport 68 -j ACCEPT
