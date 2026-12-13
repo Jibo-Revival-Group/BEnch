@@ -3169,7 +3169,9 @@ class TcpProxy {
         this.server.on('error', err => log.warn(`TcpProxy on port ${this.serverPort} error`, err));
         this.server.on('end', () => log.debug(`TcpProxy on port ${this.serverPort} ended`));
         this.server.on('close', () => log.debug(`TcpProxy on port ${this.serverPort} closed`));
-        this.server.listen(this.serverPort, (err) => {
+        // 5x1: loopback only. On the LAN (and IPv6) this was unauthenticated DevTools for Be, i.e. code execution and
+        // file access as jibo-skill; stock Jibo firewalled it outside developer mode. Reach it over an SSH tunnel.
+        this.server.listen(this.serverPort, '127.0.0.1', (err) => {
             if (err) {
                 log.error(`TcpProxy on port ${this.serverPort} error`, err);
             }
