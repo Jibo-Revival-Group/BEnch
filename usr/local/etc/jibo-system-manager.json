@@ -213,17 +213,6 @@
                             "directory": "",
                             "enabled":true
                         },
-                        "int-developer": {
-                            "arguments": [
-                                "secure-transfer",
-                                "/usr/bin/node",
-                                "--inspect=10775",
-                                "/usr/local/bin/jibo-sts/index.js"
-                            ],
-                            "environment": {},
-                            "directory" : "",
-                            "enabled":true
-                        },
                         "certification": {
                             "enabled": false
                         },
@@ -250,17 +239,6 @@
                             "directory": "",
                             "enabled":true
                         },
-                        "int-developer": {
-                            "arguments": [
-                                "security-controller-service",
-                                "/usr/bin/node",
-                                "--inspect=10226",
-                                "/usr/local/bin/jibo-ssm/jibo-scs.js"
-                            ],
-                            "environment": {},
-                            "directory": "",
-                            "enabled":true
-                        },
                         "certification": {
                             "enabled": false
                         },
@@ -281,17 +259,6 @@
                             "arguments": [
                                 "media",
                                 "/usr/bin/node",
-                                "/usr/local/bin/jibo-ssm/jibo-mms.js"
-                            ],
-                            "environment": {},
-                            "directory": "",
-                            "enabled":true
-                        },
-                        "int-developer": {
-                            "arguments": [
-                                "media",
-                                "/usr/bin/node",
-                                "--inspect=10225",
                                 "/usr/local/bin/jibo-ssm/jibo-mms.js"
                             ],
                             "environment": {},
@@ -371,23 +338,6 @@
                             "directory" : "",
                             "enabled":true
                         },
-                        "int-developer": {
-                            "arguments": [
-                                "ssm",
-                                "/usr/bin/node",
-                                "--inspect=10223",
-                                "/usr/local/bin/jibo-ssm/jibo-ssm.js"
-                            ],
-                            "environment": {
-                                "DISPLAY": ":0",
-                                "XAUTHORITY": "/tmp/.Xauthority",
-                                "NODE_PATH": "/usr/lib/node_modules",
-                                "RUNMODE": "ON_ROBOT",
-                                "XDG_CONFIG_HOME": "/tmp/.config"
-                            },
-                            "directory" : "",
-                            "enabled":true
-                        },
                         "certification": {
                             "enabled": false
                         },
@@ -409,20 +359,6 @@
                                 "expression",
                                 "/usr/bin/node",
                                 "/usr/local/bin/jibo-ssm/lib/expression-process.js"
-                            ],
-                            "environment": {
-                                "NODE_PATH": "/usr/lib/node_modules",
-                                "RUNMODE": "ON_ROBOT"
-                            },
-                            "directory" : "",
-                            "enabled":true
-                        },
-                        "int-developer": {
-                            "arguments": [
-                                "expression",
-                                "/usr/bin/node",
-                                "--inspect=10224",
-                                "/usr/local/bin/jibo-ssm/jibo-expression.js"
                             ],
                             "environment": {
                                 "NODE_PATH": "/usr/lib/node_modules",
