@@ -258,7 +258,7 @@ etc/shadow	f	0644	0	0	0ac6fb6945149b490eab1bb554d7c95c9881b4963490821113811d9a8e
 etc/ssh	d	0755	0	0	
 etc/ssh/moduli	f	0644	0	0	851e381d54322182c3b88b9778146a3fef88b6eeded04379876876b150e5850e
 etc/ssh/ssh_config	f	0644	0	0	2668231c8cf2c7c0b5b8fbfdfb2bc30844e84b62e4c9b76e9df19c53615a1d85
-etc/ssh/sshd_config	f	0644	0	0	1a169236cd3e83df6b3ee75f34e17fa6ebbac9da400b0af11096590cf6458ea8
+etc/ssh/sshd_config	f	0644	0	0	4798013bb562fd8ffa66c742c10c0d6dd3f8b2ce3d246a509a9dde5526b3e290
 etc/ssl	d	0755	0	0	
 etc/ssl/certs	d	0755	0	0	
 etc/ssl/certs/02265526.0	l	0777	0	0	Entrust_Root_Certification_Authority_-_G2.pem

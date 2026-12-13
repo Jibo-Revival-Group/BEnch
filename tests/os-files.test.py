@@ -21,6 +21,7 @@ entries = pack_os.read_tsv(str(ROOT))
 assert pack_os.problems(str(ROOT), entries) == [], pack_os.problems(str(ROOT), entries)[:10]
 
 # 5x1's os edits (what PM used to make by hand).
+assert 'chacha20' not in (ROOT / 'etc/ssh/sshd_config').read_text().split('\nCiphers ')[1].split('\n')[0], 'Terrapin: no chacha20-poly1305'
 assert 'etc/init.d/S21firewall' not in entries and not (ROOT / 'etc/init.d/S21firewall').exists(), 'no firewall'
 assert entries['etc/init.d/S04jibo-bootstrap'][:2] == ['f', 0o755]
 assert '/usr/local/bin/jibo-runtime-bootstrap --knowledge' in (ROOT / 'etc/init.d/S04jibo-bootstrap').read_text()

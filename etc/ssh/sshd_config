@@ -31,6 +31,8 @@ HostKey /var/etc/ssh/ssh_host_ed25519_key
 #ServerKeyBits 1024
 
 # Ciphers and keying
+# 5x1: no chacha20-poly1305, the cipher Terrapin (CVE-2023-48795) truncates; CBC is off already. OpenSSH 7.3 has no strict KEX.
+Ciphers aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com
 #RekeyLimit default none
 
 # Logging
