@@ -1241,7 +1241,7 @@ class MediaManagerService extends jibo_service_framework_1.HTTPService {
                         callback(err);
                     }
                     else {
-                        this._cacheSweepNeeded();
+                        // 5x1: no cache sweep. Photos are local only, so cache/ holds the only copies.
                         log.info('Initialized');
                         callback(err);
                     }
@@ -1282,64 +1282,8 @@ class MediaManagerService extends jibo_service_framework_1.HTTPService {
         });
     }
     _onUpload(req, res) {
-        let params = req.body;
-        let uploadFilename = this._uploadFilename(params);
-        let cacheFilename = this._cacheFilename(params);
-        log.info('_onUpload', params);
-        this._setupJSCClients();
-        this._setupLoopId((err) => {
-            if (!err) {
-                fs.stat(uploadFilename, (err, stats) => {
-                    let newErr;
-                    if (err) {
-                        newErr = new Error('stat failed ' + uploadFilename + ' ' + err);
-                        log.error(newErr);
-                        this.finish(res, newErr);
-                    }
-                    else if (!stats.isFile()) {
-                        newErr = new Error('not a file ' + uploadFilename);
-                        log.error(newErr);
-                        this.finish(res, newErr);
-                    }
-                    else {
-                        let rstream = fs.createReadStream(uploadFilename);
-                        this._encryptStream(rstream, (err, rstream) => {
-                            let createParams = {
-                                loopId: this._loopId,
-                                body: rstream,
-                                path: params.contentID,
-                                type: params.type,
-                                isEncrypted: true,
-                                reference: params.reference ? params.reference : undefined
-                            };
-                            if (this._noEncryption) {
-                                createParams.isEncrypted = false;
-                            }
-                            this._jscMediaClient.create(createParams, (err, data) => {
-                                log.iferr(err, 'Media#create');
-                                if (!err) {
-                                    if (!params.keepLocal) {
-                                        fs.unlink(uploadFilename, (err) => {
-                                            log.iferr(err, 'could not unlink file', uploadFilename);
-                                            this.finishNoContent(res, 204);
-                                        });
-                                    }
-                                    else {
-                                        fs.rename(uploadFilename, cacheFilename, (err) => {
-                                            log.iferr(err, 'could not move file into cache dir', uploadFilename);
-                                            this.finishNoContent(res, 204);
-                                        });
-                                    }
-                                }
-                            });
-                        });
-                    }
-                });
-            }
-            else {
-                this.finish(res, err);
-            }
-        });
+        // 5x1: photos are 100% local (Zane); nothing is uploaded.
+        return this.finish(res, null, 'photo uploads are off', null, 410);
     }
     _onAdopt(req, res) {
         let params = req.body;
@@ -1404,69 +1348,14 @@ class MediaManagerService extends jibo_service_framework_1.HTTPService {
                 log.error('local media file not found, could not delete locally for id', params.contentID);
             }
         }
-        if (params.deleteRemote) {
-            this._setupJSCClients();
-            this._jscMediaClient.remove({ paths: [params.contentID] }, (err, data) => {
-                if (err) {
-                    log.error('failed to delete (with error)', params.contentID, err);
-                }
-                else if (data.length === 0) {
-                    log.error('failed to delete', params.contentID);
-                }
-                else {
-                    log.info('successful deletion', params.contenID);
-                }
-                this.finishNoContent(res, 204);
-            });
-        }
-        else {
-            this.finishNoContent(res, 204);
-        }
+        // 5x1: photos are local only, so there is no cloud copy to delete (deleteRemote is ignored).
+        this.finishNoContent(res, 204);
     }
     _downloadFromCloud(params, callback) {
-        let downloadFilename = this._cacheFilename(params, true);
-        let filename = this._cacheFilename(params);
-        this._setupJSCClients();
-        this._getMediaRecord(params.contentID, (err, mediaRecord) => {
-            if (err) {
-                log.error('error getting file from server', params.contentID, err);
-                callback(err);
-            }
-            else {
-                if (mediaRecord) {
-                    let file = fs.createWriteStream(downloadFilename, { encoding: 'binary' });
-                    file.on('finish', () => {
-                        fs.rename(downloadFilename, filename, (err) => {
-                            log.info('finished downloading', params.contentID);
-                            if (err) {
-                                log.error(err, 'fs.rename ' + downloadFilename + ', ' + filename);
-                            }
-                            this._cacheSweepNeeded();
-                            callback(err);
-                        });
-                    });
-                    if (mediaRecord.url.startsWith('data:')) {
-                        this._decodeDataUrl(mediaRecord.url, (buffer) => {
-                            file.write(buffer);
-                            file.end();
-                        });
-                    }
-                    else {
-                        https.get(mediaRecord.url, (response) => {
-                            this._decryptStream(response, mediaRecord.isEncrypted, params.contentID, (err, stream) => {
-                                stream.pipe(file);
-                            });
-                        });
-                    }
-                }
-                else {
-                    let err = new Error('could not download, file does not exist on server ' + params.contentID);
-                    err.name = 'EnoentError';
-                    log.error(err);
-                    callback(err);
-                }
-            }
-        });
+        // 5x1: no cloud media; a photo that isn't on the robot is not found.
+        let err = new Error('photo not on the robot ' + params.contentID);
+        err.name = 'EnoentError';
+        return process.nextTick(callback, err);
     }
     _onPhotoGet(req, res, secondTry) {
         let id = req.query.id;

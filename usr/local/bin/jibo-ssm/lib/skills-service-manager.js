@@ -6675,7 +6675,8 @@ class KBService extends jibo_service_framework_1.HTTPWSService {
                         else {
                             log_1.default.info('Holiday manager initialized');
                         }
-                        this.mediaListManager = new MediaListManager_1.default(url, ENABLE_CLOUD_LOOP_SYNCING);
+                        // 5x1: photos are 100% local (Zane), so no uploads and no cloud media list.
+                        this.mediaListManager = new MediaListManager_1.default(url, false);
                         this.mediaListManager.init(err => {
                             if (err) {
                                 log_1.default.error('Error initializing media list manager', err);
@@ -8046,6 +8047,11 @@ const jibo_server_1 = require("../../clients/jibo-server");
 const SyncManager_1 = require("./SyncManager");
 const log_1 = require("./log");
 const log = log_1.default.createChild('MediaList');
+const fs = require("fs");
+const path = require("path");
+// shortcut: media-manager's on-robot photo dir, hard-coded like it is in mms-process.js.
+const PHOTOS_DIR = '/opt/jibo/Photos';
+const THUMB_SIZES = { '720x405': 'thumb', '330x330': 'thumb_robot' };
 const performance = {
     now: () => {
         const time = process.hrtime();
@@ -8100,7 +8106,12 @@ class MediaListManager extends SyncManager_1.default {
                         });
                     }
                     else {
-                        callback();
+                        this._createClients((err) => {
+                            log.iferr(err, '_createClients');
+                            this._keepPhotosLocal(() => {
+                                log.info('local media list count: ', this._mediaSize());
+                            });
+                        });
                     }
                 });
             }
@@ -8134,7 +8145,9 @@ class MediaListManager extends SyncManager_1.default {
                             created: photoNode.created
                         };
                         this.rootNode.addEdges(photoNode, 'media');
-                        this.rootNode.addEdges(photoNode, 'pending-upload');
+                        if (this.enableCloud) {
+                            this.rootNode.addEdges(photoNode, 'pending-upload');
+                        }
                         let thumbNodes = [];
                         Object.keys(data.thumbnails).forEach((name) => {
                             let id = data.thumbnails[name];
@@ -8152,7 +8165,9 @@ class MediaListManager extends SyncManager_1.default {
                             thumbNodes.push(thumbNode);
                             thumbNode.addEdges(photoNode, 'reference');
                             this.rootNode.addEdges(thumbNode, 'media');
-                            this.rootNode.addEdges(thumbNode, 'pending-upload');
+                            if (this.enableCloud) {
+                                this.rootNode.addEdges(thumbNode, 'pending-upload');
+                            }
                             photoNode.addEdges(thumbNode, name);
                         });
                         let tasks = [];
@@ -8178,9 +8193,11 @@ class MediaListManager extends SyncManager_1.default {
                                     thumbnails: data.thumbnails
                                 };
                                 callback(null, response);
-                                process.nextTick(() => {
-                                    this._processPendingCloudActions();
-                                });
+                                if (this.enableCloud) {
+                                    process.nextTick(() => {
+                                        this._processPendingCloudActions();
+                                    });
+                                }
                             }
                         });
                     }
@@ -8224,7 +8241,12 @@ class MediaListManager extends SyncManager_1.default {
                     else {
                         callback(null);
                         process.nextTick(() => {
-                            this._processPendingCloudActions();
+                            if (this.enableCloud) {
+                                this._processPendingCloudActions();
+                            }
+                            else {
+                                this._keepPhotosLocal(() => { return; });
+                            }
                         });
                     }
                 });
@@ -8608,6 +8630,113 @@ class MediaListManager extends SyncManager_1.default {
             }
         });
     }
+    // 5x1 local-only media list: drops photos deleted here or missing on disk (stale uploads, other robots'
+    // cloud items) with their thumbnails and files, clears the upload/delete queues, and lists full photos
+    // left in cache/ or upload/ without a node (e.g. ones an old cloud sync dropped).
+    _keepPhotosLocal(callback) {
+        this._notDuringSyncing((done) => {
+            this._setupLoopAndOwnerId((err) => {
+                log.iferr(err, '_setupLoopAndOwnerId');
+                const files = {};
+                ['cache', 'upload'].forEach((dir) => {
+                    let names = [];
+                    try {
+                        names = fs.readdirSync(path.join(PHOTOS_DIR, dir));
+                    }
+                    catch (e) {
+                        log.iferr(e, 'readdir', dir);
+                    }
+                    names.forEach((name) => {
+                        const m = /^([0-9a-f-]{36})\.jpg$/.exec(name);
+                        if (m) {
+                            files[m[1]] = path.join(PHOTOS_DIR, dir, name);
+                        }
+                    });
+                });
+                const onDisk = (id) => files[id] || fs.existsSync(path.join(PHOTOS_DIR, id + '.jpg'));
+                const media = this._fetchMedia().filter((node) => node);
+                const byId = {};
+                media.forEach((node) => { byId[node._id] = node; });
+                media.forEach((node) => {
+                    if (!node.data.reference && !onDisk(node._id)) {
+                        node.data.isDeleted = true;
+                    }
+                });
+                media.forEach((node) => {
+                    const image = node.data.reference && byId[node.data.reference];
+                    if (node.data.reference && (!image || image.data.isDeleted)) {
+                        node.data.isDeleted = true;
+                    }
+                });
+                media.forEach((node) => {
+                    if (node.data.isDeleted && files[node._id]) {
+                        fs.unlink(files[node._id], (err) => { log.iferr(err, 'unlink', node._id); });
+                    }
+                });
+                ['pending-upload', 'pending-delete'].forEach((name) => {
+                    this.rootNode.removeEdges(this.rootNode.getEdges(name), name);
+                });
+                const created = this._adoptOrphanPhotos(Object.keys(files).filter((id) => !byId[id]), files);
+                async.eachSeries(created.concat([this.rootNode]), (node, next) => node.save(next), (err) => {
+                    log.iferr(err, 'save recovered media');
+                    this._applyMediaChanges([], (err, changed) => {
+                        log.iferr(err, '_applyMediaChanges');
+                        done();
+                        if (changed || created.length) {
+                            this._updated(callback);
+                        }
+                        else {
+                            callback();
+                        }
+                    });
+                });
+            });
+        });
+    }
+    // Full-size (1280x720) orphans become photos; each takes the first 720x405/330x330 thumbnails created
+    // within 10 min after it (ids are time-based v1 UUIDs; storePhoto makes thumbnails once the user keeps
+    // the photo, 20 s later on .168).
+    _adoptOrphanPhotos(ids, files) {
+        const uuidTime = (id) => parseInt(id.substr(15, 3) + id.substr(9, 4) + id.substr(0, 8), 16) / 1e4;
+        const created = [];
+        let photo = null;
+        ids.sort((a, b) => uuidTime(a) - uuidTime(b)).forEach((id) => {
+            let stat;
+            let size;
+            try {
+                stat = fs.statSync(files[id]);
+                size = jpegSize(fs.readFileSync(files[id]));
+            }
+            catch (e) {
+                return log.iferr(e, 'read orphan photo', id);
+            }
+            const type = !size ? null : size[0] >= 1280 ? 'image' : THUMB_SIZES[size.join('x')];
+            if (!type || (type !== 'image' && !(photo && uuidTime(id) - photo.time < 600000 && !photo[type]))) {
+                return;
+            }
+            const node = this._createNodeWithId(id, this.model, 'media');
+            node.data = {
+                path: id,
+                type: type,
+                loopId: this.loopId,
+                accountId: this.ownerId,
+                isDeleted: false,
+                isEncrypted: true,
+                created: stat.mtime.getTime()
+            };
+            if (type === 'image') {
+                photo = { id: id, time: uuidTime(id) };
+            }
+            else {
+                node.data.reference = photo.id;
+                photo[type] = true;
+            }
+            this.rootNode.addEdges(node, 'media');
+            created.push(node);
+        });
+        log.info('listed', created.length, 'photo files that had no media node');
+        return created;
+    }
     _applyCloudMediaToLocalMedia(cloudMedia, localMediaNode) {
         let changed = this._syncObjectStrict(cloudMedia, localMediaNode.data);
         return changed;
@@ -8731,6 +8860,16 @@ class MediaListManager extends SyncManager_1.default {
             });
         });
     }
+}
+function jpegSize(buf) {
+    for (let i = 2; i + 9 < buf.length && buf[i] === 0xFF;) {
+        const marker = buf[i + 1];
+        if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
+            return [buf.readUInt16BE(i + 7), buf.readUInt16BE(i + 5)];
+        }
+        i += 2 + buf.readUInt16BE(i + 2);
+    }
+    return null;
 }
 exports.default = MediaListManager;
 
