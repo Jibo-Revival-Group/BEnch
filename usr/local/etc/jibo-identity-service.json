@@ -31,7 +31,7 @@
                 }
             },
             "identifier" : {
-                "identifier_type": "deepid",
+                "identifier_type": "resnetfaceid",
                 "eigenfaces" : {
                     "type" : "eigenfaces_identifier",
                     "name" : "eigenfaces",

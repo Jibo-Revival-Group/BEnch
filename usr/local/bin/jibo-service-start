@@ -43,6 +43,13 @@ if [ "$1" = /usr/bin/node ] && [ -f /usr/local/lib/jibo/code-cache.js ]; then
     shift
     set -- /usr/bin/node -r /usr/local/lib/jibo/code-cache.js "$@"
 fi
+# Face ID runs on ResNet (the shipped config) once this robot's enrolled faces were converted; on DeepID until then
+# or if the conversion failed. jibo-face-convert converts them in the background, once.
+if [ "$service" = identity ] && [ ! -e /var/jibo/identity/.resnet-converted ]; then
+    sed 's/"identifier_type": *"resnetfaceid"/"identifier_type": "deepid"/' "$3" > /run/jibo-identity-deepid.json
+    set -- "$1" "$2" /run/jibo-identity-deepid.json
+    [ -e /var/jibo/identity/.resnet-convert-failed ] || { setsid nice -n 10 /usr/local/bin/jibo-face-convert >/dev/null 2>&1 & }
+fi
 # lps (camera + face detection) uses over a core nonstop; at lower priority it no longer slows the rest of boot.
 [ "$service" = lps ] && set -- nice -n 10 "$@"
 exec "$@"

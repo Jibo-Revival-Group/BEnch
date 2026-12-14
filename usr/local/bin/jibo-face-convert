@@ -1,0 +1,7 @@
+#!/usr/bin/node
+'use strict';
+// One-time face ID conversion to ResNet (usr/local/lib/jibo/face-convert.js). jibo-service-start starts it with the
+// identity service until /var/jibo/identity/.resnet-converted (or .resnet-convert-failed) exists. Log: /var/jibo/face-convert.log
+const result = require('/usr/local/lib/jibo/face-convert.js').run({ delay: Number(process.env.FACE_CONVERT_DELAY || 120) });
+console.log(result);
+process.exit(result === 'done' || result === 'busy' ? 0 : 1);
