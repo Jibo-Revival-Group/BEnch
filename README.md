@@ -31,6 +31,15 @@ python3 tests/os-files.test.py
 An os update reformats the root partition, so anything edited by hand on a robot outside
 `/usr/local` and `/opt` is replaced by these files.
 
+## Face ID (ResNet)
+
+The identity service uses dlib's ResNet identifier (`identifier_type` "resnetfaceid"), not Jibo's DeepID, which named
+the wrong person in dim light. A robot updating from DeepID keeps running DeepID while `jibo-face-convert` re-learns
+every enrolled person from the photos already on the robot (`/var/jibo/identity/faces`), once, in the background;
+then the identity service restarts on ResNet. Backup: `/var/jibo/face-backup-<date>/`; log: `/var/jibo/face-convert.log`;
+the DeepID data stays, and the robot stays on DeepID if the conversion fails. Undo on a robot:
+`rm /var/jibo/identity/.resnet-converted; echo '{}' > /var/jibo/identity/.resnet-convert-failed; kill -9 $(pidof jibo-identity-service)`.
+
 ## Command-line tools
 
 `usr/local/bin/nano` (GNU nano 8.6, GPLv3, source: https://www.nano-editor.org/dist/v8/nano-8.6.tar.xz) and
@@ -93,5 +102,6 @@ Tests (also run with the robot's Node 6 runtime):
 node tests/runtime-bootstrap.test.js
 node tests/offline-kb-startup.test.js
 node tests/service-launcher.test.js
+node tests/face-convert.test.js
 node tests/homeassistant-relay.test.js
 ```
