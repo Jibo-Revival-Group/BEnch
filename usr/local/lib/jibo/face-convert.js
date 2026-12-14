@@ -265,4 +265,4 @@ function run (options) {
     }
 }
 
-module.exports = { run: run, paths: paths, stageConfig: stageConfig, readSubjects: readSubjects };
+module.exports = { run: run, paths: paths, stageConfig: stageConfig, readSubjects: readSubjects, curl: curl };

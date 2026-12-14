@@ -40,6 +40,10 @@ then the identity service restarts on ResNet. Backup: `/var/jibo/face-backup-<da
 the DeepID data stays, and the robot stays on DeepID if the conversion fails. Undo on a robot:
 `rm /var/jibo/identity/.resnet-converted; echo '{}' > /var/jibo/identity/.resnet-convert-failed; kill -9 $(pidof jibo-identity-service)`.
 
+The identity service finds faces in enrolment photos with ModernFace (preloaded, as in LPS). JiboSync sends a person's
+enrolment photos, and the receiving robot's identity service learns them, so robots on ResNet and DeepID can sync.
+Removing someone in BEacon forgets their face, including the DeepID copy a ResNet robot keeps.
+
 ## Command-line tools
 
 `usr/local/bin/nano` (GNU nano 8.6, GPLv3, source: https://www.nano-editor.org/dist/v8/nano-8.6.tar.xz) and

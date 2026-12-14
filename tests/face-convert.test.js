@@ -199,6 +199,15 @@ const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
     fs.writeFileSync(id + '/.resnet-converted', '{}');
     assert.strictEqual(start(), '-c ' + CONFIG);
     assert.strictEqual(conv(), 'ran\n');
+    // Enrolment photos go through ModernFace when it is installed (identity only; the converter preloads its own).
+    fs.writeFileSync(root + '/show', '#!/bin/sh\necho \"[$LD_PRELOAD]\"\n', { mode: 493 });
+    const preload = (service) => child.spawnSync('sh', [wrapper, service, root + '/show', '-c', CONFIG],
+        { encoding: 'utf8', env: Object.assign({}, process.env, { LD_PRELOAD: '' }) }).stdout.trim();
+    fs.writeFileSync(wrapper, fs.readFileSync(wrapper, 'utf8').replace(/\/usr\/local\/lib\/libJiboModernFace\.so/g, root + '/mf.so'));
+    assert.strictEqual(preload('identity'), '[]', 'not installed: nothing preloaded');
+    fs.writeFileSync(root + '/mf.so', '');
+    assert.strictEqual(preload('identity'), '[' + root + '/mf.so]');
+    assert.strictEqual(preload('tts'), '[]', 'other services are left alone');
 }
 
 console.log('face-convert ok');

@@ -1,6 +1,7 @@
 'use strict';
 // JiboSync store: one robot's face + voice enrollment exported and installed on another robot.
-// Run with Node 6: NODE=/root/node6/.../node tests/jibo-sync-store.test.js
+// Faces are learned again by the receiving robot's identity service (a fake one here, which keeps faces/index.json
+// like the real one). Needs curl. Run with Node 6: NODE=/root/node6/.../node tests/jibo-sync-store.test.js
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -21,7 +22,10 @@ function tail (seed) {
     for (let i = 0; i < b.length; i++) b[i] = (i * 31 + seed * 7) & 0xff; // opaque embedding bytes
     return b;
 }
-// A robot with face subjects (5 crops + 5 frames each) and optional voice recordings.
+const writeIndex = (P, subjects) => fs.writeFileSync(P.index, JSON.stringify({ subjects: subjects.map((s, i) => ({ key: s.name, value: { ptr_wrapper: { id: 0x80000001 + i, data: s } } })) }));
+const readIndex = (P) => JSON.parse(fs.readFileSync(P.index, 'utf8')).subjects.map((s) => s.value.ptr_wrapper.data);
+
+// A robot with face subjects (5 DeepID crops + 5 frames each) and optional voice recordings.
 function robot (name, people) {
     const r = tmpRoot(name);
     const P = store.paths(r);
@@ -44,9 +48,58 @@ function robot (name, people) {
         }
     });
     fs.writeFileSync(P.data, store.writeDeepId(blocks));
-    fs.writeFileSync(P.index, JSON.stringify({ subjects: subjects.map((s, i) => ({ key: s.name, value: { ptr_wrapper: { id: 0x80000001 + i, data: s } } })) }));
+    writeIndex(P, subjects);
     return r;
 }
+
+// Fake live identity service for one robot root: list/create/remove/train like the real one, keeping
+// faces/index.json and the photos; a photo saying BROKEN has no face. Logs each call.
+const FAKE = `
+const fs = require('fs'), http = require('http'), path = require('path');
+const faces = process.argv[2] + '/var/jibo/identity/faces', index = faces + '/index.json';
+const read = () => JSON.parse(fs.readFileSync(index, 'utf8')).subjects.map((s) => s.value.ptr_wrapper.data);
+const write = (subs) => fs.writeFileSync(index, JSON.stringify({ subjects: subs.map((s, i) => ({ key: s.name, value: { ptr_wrapper: { id: 0x80000001 + i, data: s } } })) }));
+let n = 0, clock = 5000;
+http.createServer((req, res) => {
+    let body = ''; req.setEncoding('latin1'); req.on('data', (d) => { body += d; }); req.on('end', () => {
+        const op = req.url.split('/').pop(), subs = read();
+        const done = (code, out) => { res.writeHead(code); res.end(out ? JSON.stringify(out) : ''); };
+        if (op === 'list') return done(200, { face: subs.map((s) => ({ name: s.name, examples: s.examples.length })) });
+        const name = (body.match(/"name":"([^"]+)"/) || [])[1];
+        fs.appendFileSync(process.argv[2] + '/fake.log', op + ' ' + name + '\\n');
+        const at = subs.findIndex((s) => s.name === name);
+        if (op === 'create') { if (at >= 0) return done(400); subs.push({ name: name, examples: [] }); write(subs); return done(204); }
+        if (op === 'remove') { if (at < 0) return done(404); subs[at].examples.forEach((e) => fs.unlinkSync(path.join(faces, e.examples))); subs.splice(at, 1); write(subs); return done(204); }
+        if (op === 'train') {
+            const photo = (body.match(/(jpg|BROKEN) [^\\r]*/) || [''])[0];
+            if (at < 0 || !photo || /BROKEN/.test(photo)) return done(400);
+            const file = 'learned' + (++n) + '.jpg';
+            fs.writeFileSync(path.join(faces, file), photo);
+            subs[at].examples.push({ timestamp: [clock++, 0], examples: file, detection: { confidence: 1 } }); write(subs); return done(204);
+        }
+        done(404);
+    });
+}).listen(0, '127.0.0.1', function () { console.log('ready ' + this.address().port); });
+`;
+// Starts the fake service for root, runs fn(port), then stops it.
+function withIdentity (root, fn) {
+    const proc = childProcess.spawn(process.execPath, ['-e', FAKE, '-', root]);
+    return new Promise((resolve) => proc.stdout.once('data', (line) => resolve(Number(String(line).split(' ')[1]))))
+        .then(fn).then((v) => { proc.kill(); return v; }, (err) => { proc.kill(); throw err; });
+}
+const calls = (root) => fs.readFileSync(root + '/fake.log', 'utf8').trim().split('\n');
+function request (port, p, body) {
+    return new Promise((resolve, reject) => {
+        const req = http.request({ host: '127.0.0.1', port: port, path: p, method: body === undefined ? 'GET' : 'POST' }, (res) => {
+            let text = '';
+            res.on('data', (d) => { text += d; });
+            res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(text) }));
+        });
+        req.on('error', reject);
+        req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+}
+const photoCopies = () => fs.readdirSync(os.tmpdir()).filter((f) => /^jibosync-\w{6}$/.test(f));
 
 const a = robot('a', [{ id: 'alice-a', voice: true, last: 2000 }, { id: 'bob-a' }]);
 const b = robot('b', [{ id: 'carol-b' }, { id: 'alice-b', last: 1000 }]);
@@ -58,94 +111,113 @@ assert.deepStrictEqual(Object.keys(sumA.faces), ['alice-a', 'bob-a']);
 assert.deepStrictEqual(sumA.faces['alice-a'], { examples: 5, last: 2000000 });
 assert.deepStrictEqual(sumA.voices, { 'alice-a': { stamp: Date.parse('2026-09-16T19:22:12.000Z') } });
 
-// Export Alice from robot A: face (index subject, deepid block, crops, frames) and voice recordings.
+// Export Alice from robot A: her enrolment photos + times (no identifier files: robots may run different ones), voice.
 const alice = JSON.parse(JSON.stringify(store.exportPerson(a, 'alice-a')));
-assert.strictEqual(alice.face.crops.length, 5);
+assert.deepStrictEqual(Object.keys(alice.face).sort(), ['frames', 'subject']);
 assert.strictEqual(alice.face.frames.length, 5);
+assert.strictEqual(Buffer.from(alice.face.frames[0].data, 'base64').toString(), 'jpg alice-a 0');
+assert.deepStrictEqual(alice.face.subject.examples[0], { timestamp: [2000, 0] });
 assert.strictEqual(alice.voice.pcms.length, 2);
 assert.strictEqual(store.exportPerson(a, 'bob-a').voice, null, 'no recordings = no voice');
 assert.throws(() => store.exportPerson(a, '../etc'), /bad person id/);
 
-// Install her on robot B under B's own id for the same person (replacing B's older face).
-const oldFrames = fs.readdirSync(PB.faces).filter((f) => f.indexOf('alice-b') === 0);
-const result = store.importPeople(b, [{ id: 'alice-b', from: 'alice-a', face: alice.face, voice: alice.voice }]);
-assert.deepStrictEqual(result, { faceIds: ['alice-b'], voiceIds: ['alice-b'] });
-const blocks = store.readDeepId(fs.readFileSync(PB.data));
-assert.deepStrictEqual(blocks.map((x) => x.key), ['carol-b', 'alice-b'], 'Carol is kept, Alice replaced in place');
-assert.ok(blocks[1].crops.every((c) => c.indexOf('/var/jibo/identity/deepid/alice-b/alice-a-crop') === 0), 'crop paths point at the local id');
-assert.strictEqual(Buffer.compare(blocks[1].tail, store.readDeepId(Buffer.from(alice.face.block, 'base64'))[0].tail), 0, 'embeddings copied verbatim');
-assert.deepStrictEqual(fs.readdirSync(path.join(PB.deepid, 'alice-b')).sort(), [0, 1, 2, 3, 4].map((i) => 'alice-a-crop' + i + '.png'), 'old crops removed');
-const index = JSON.parse(fs.readFileSync(PB.index, 'utf8'));
-assert.deepStrictEqual(index.subjects.map((s) => [s.key, s.value.ptr_wrapper.id, s.value.ptr_wrapper.data.name]),
-    [['carol-b', 0x80000001, 'carol-b'], ['alice-b', 0x80000002, 'alice-b']]);
-assert.strictEqual(index.subjects[1].value.ptr_wrapper.data.examples[0].timestamp[0], 2000, 'newer face examples');
-oldFrames.forEach((f) => assert.ok(!fs.existsSync(path.join(PB.faces, f)), 'replaced frames are deleted: ' + f));
-assert.strictEqual(fs.readFileSync(path.join(PB.faces, 'alice-a-frame0.jpg'), 'utf8'), 'jpg alice-a 0');
-assert.ok(fs.existsSync(path.join(PB.faces, 'carol-b-frame0.jpg')), "other people's frames stay");
-assert.deepStrictEqual(fs.readdirSync(path.join(PB.pending, 'alice-b')).sort(),
-    ['2026-09-16T19.22.11.000Z.enroll.alice-b.gid-x.1.GOOD.pcm', '2026-09-16T19.22.12.000Z.enroll.alice-b.gid-x.1.GOOD.pcm'], 'recordings staged under the local id');
-// createSpeakerModel leaves the recordings in pending_audio (seen on a real robot): commitVoice moves them
-// to audio/<id>, where the summary looks, so the next sync doesn't send the same voice again.
-assert.strictEqual(store.summary(b).voices['alice-b'], undefined);
-assert.deepStrictEqual(store.commitVoice(b, 'alice-b'), { id: 'alice-b', recordings: 2 });
-assert.deepStrictEqual(fs.readdirSync(path.join(PB.pending, 'alice-b')), []);
-assert.strictEqual(store.summary(b).voices['alice-b'].stamp, Date.parse('2026-09-16T19:22:12.000Z'));
-assert.throws(() => store.commitVoice(b, 'alice-b'), /no staged recordings/);
-assert.deepStrictEqual(store.forgetVoice(b, 'alice-b'), { id: 'alice-b', removed: 2 });
-assert.ok(!fs.existsSync(path.join(PB.audio, 'alice-b')) && !fs.existsSync(path.join(PB.pending, 'alice-b')));
-assert.strictEqual(store.summary(b).voices['alice-b'], undefined);
-assert.ok(fs.existsSync(path.join(PB.backup, 'deepid.data')) && fs.existsSync(path.join(PB.backup, 'index.json')), 'previous files kept');
+const copiesBefore = photoCopies().length;
+const deepidB = fs.readFileSync(PB.data);
+withIdentity(b, (port) => {
+    // Install her on robot B under B's own id for the same person: B's identity service learns her photos again
+    // (replacing B's older face); B's identifier files are left to the service.
+    const oldFrames = fs.readdirSync(PB.faces).filter((f) => f.indexOf('alice-b') === 0);
+    const result = store.importPeople(b, [{ id: 'alice-b', from: 'alice-a', face: alice.face, voice: alice.voice }], port);
+    assert.deepStrictEqual(result, { faceIds: ['alice-b'], voiceIds: ['alice-b'], errors: [] });
+    assert.deepStrictEqual(calls(b), ['remove alice-b', 'create alice-b'].concat([0, 1, 2, 3, 4].map(() => 'train alice-b')));
+    const subs = readIndex(PB);
+    assert.deepStrictEqual(subs.map((s) => s.name), ['carol-b', 'alice-b'], 'Carol is kept');
+    assert.deepStrictEqual(subs[1].examples.map((e) => fs.readFileSync(path.join(PB.faces, e.examples), 'utf8')),
+        [0, 1, 2, 3, 4].map((i) => 'jpg alice-a ' + i), 'her photos, learned here');
+    oldFrames.forEach((f) => assert.ok(!fs.existsSync(path.join(PB.faces, f)), 'replaced frames are deleted: ' + f));
+    assert.ok(fs.existsSync(path.join(PB.faces, 'carol-b-frame0.jpg')), "other people's frames stay");
+    assert.strictEqual(Buffer.compare(fs.readFileSync(PB.data), deepidB), 0, 'identifier files are not edited');
+    assert.strictEqual(photoCopies().length, copiesBefore, 'temporary photo copies removed');
+    // Her enrolment time stays robot A's, so A doesn't take her back as a newer face on the next sync...
+    assert.strictEqual(store.summary(b).faces['alice-b'].last, 2000000);
+    // ...until she enrols again here.
+    const again = readIndex(PB);
+    again[1].examples[0].timestamp = [9999, 0];
+    writeIndex(PB, again);
+    assert.strictEqual(store.summary(b).faces['alice-b'].last, 9999000);
 
-// The same frames under a second person here (e.g. renamed on one robot) get their own file names,
-// because the identity service deletes a removed person's frames (seen on a real robot).
-const twin = robot('twin', [{ id: 'zane-1' }]);
-const zane = store.exportPerson(twin, 'zane-1');
-store.importPeople(twin, [{ id: 'zane-2', from: 'zane-1', face: zane.face }]);
-const twinIndex = JSON.parse(fs.readFileSync(store.paths(twin).index, 'utf8')).subjects;
-const framesOf = (k) => twinIndex.filter((s) => s.key === k)[0].value.ptr_wrapper.data.examples.map((e) => e.examples);
-assert.deepStrictEqual(framesOf('zane-1'), [0, 1, 2, 3, 4].map((i) => 'zane-1-frame' + i + '.jpg'));
-assert.deepStrictEqual(framesOf('zane-2'), [0, 1, 2, 3, 4].map((i) => 'zane-2-zane-1-frame' + i + '.jpg'));
-framesOf('zane-2').forEach((f) => assert.strictEqual(fs.readFileSync(path.join(store.paths(twin).faces, f), 'utf8'), 'jpg zane-1 ' + f.slice(-5, -4)));
+    // Voice: staged under the local id. createSpeakerModel leaves the recordings in pending_audio (seen on a real
+    // robot): commitVoice moves them to audio/<id>, where the summary looks, so the next sync doesn't resend them.
+    assert.deepStrictEqual(fs.readdirSync(path.join(PB.pending, 'alice-b')).sort(),
+        ['2026-09-16T19.22.11.000Z.enroll.alice-b.gid-x.1.GOOD.pcm', '2026-09-16T19.22.12.000Z.enroll.alice-b.gid-x.1.GOOD.pcm'], 'recordings staged under the local id');
+    assert.strictEqual(store.summary(b).voices['alice-b'], undefined);
+    assert.deepStrictEqual(store.commitVoice(b, 'alice-b'), { id: 'alice-b', recordings: 2 });
+    assert.deepStrictEqual(fs.readdirSync(path.join(PB.pending, 'alice-b')), []);
+    assert.strictEqual(store.summary(b).voices['alice-b'].stamp, Date.parse('2026-09-16T19:22:12.000Z'));
+    assert.throws(() => store.commitVoice(b, 'alice-b'), /no staged recordings/);
+    assert.deepStrictEqual(store.forgetVoice(b, 'alice-b'), { id: 'alice-b', removed: 2 });
+    assert.ok(!fs.existsSync(path.join(PB.audio, 'alice-b')) && !fs.existsSync(path.join(PB.pending, 'alice-b')));
+    assert.strictEqual(store.summary(b).voices['alice-b'], undefined);
 
-// A new person is appended; the identity service's 16-face limit is enforced; file names are checked.
-const bob = store.exportPerson(a, 'bob-a');
-store.importPeople(b, [{ id: 'bob-a', face: bob.face }]);
-assert.deepStrictEqual(store.readDeepId(fs.readFileSync(PB.data)).map((x) => x.key), ['carol-b', 'alice-b', 'bob-a']);
-const full = robot('full', Array.apply(null, Array(16)).map((_, i) => ({ id: 'p' + i })));
-assert.throws(() => store.importPeople(full, [{ id: 'bob-a', face: bob.face }]), /already knows 16 faces/);
-assert.doesNotThrow(() => store.importPeople(full, [{ id: 'p3', from: 'bob-a', face: bob.face }]), 'replacing at the limit is fine');
-const evil = JSON.parse(JSON.stringify(bob.face));
-evil.frames[0].name = '../../../etc/passwd';
-assert.throws(() => store.importPeople(b, [{ id: 'bob-a', face: evil }]), /bad file name/);
-assert.throws(() => store.importPeople(b, [{ id: 'x/y', voice: alice.voice }]), /bad person id/);
-
-// The helper serves the same over HTTP on 127.0.0.1 (identity reload is skipped for a test root).
-const node = process.execPath;
-const helper = childProcess.spawn(node, ['-e', fs.readFileSync(path.join(__dirname, '../usr/local/bin/jibo-sync-helper'), 'utf8')
-    .replace('#!/usr/bin/node', '').replace("require('/usr/local/lib/jibo/jibo-sync-store.js')", 'require(' + JSON.stringify(path.join(__dirname, '../usr/local/lib/jibo/jibo-sync-store.js')) + ')')],
-{ env: Object.assign({}, process.env, { JIBO_SYNC_ROOT: a, JIBO_SYNC_HELPER_PORT: '0', JIBO_SYNC_HELPER_READY: '1' }) });
-helper.stdout.once('data', (line) => {
-    const port = Number(String(line).split(' ')[1]);
-    http.get({ host: '127.0.0.1', port: port, path: '/export?id=alice-a' }, (res) => {
-        let text = '';
-        res.on('data', (d) => { text += d; });
-        res.on('end', () => {
-            assert.strictEqual(res.statusCode, 200);
-            assert.strictEqual(JSON.parse(text).voice.pcms.length, 2);
-            const body = JSON.stringify({ items: [{ id: 'dana-a', from: 'bob-a', face: bob.face }] });
-            const req = http.request({ host: '127.0.0.1', port: port, path: '/import', method: 'POST' }, (r2) => {
-                let t2 = '';
-                r2.on('data', (d) => { t2 += d; });
-                r2.on('end', () => {
-                    helper.kill();
-                    assert.strictEqual(r2.statusCode, 200, t2);
-                    assert.deepStrictEqual(JSON.parse(t2).faceIds, ['dana-a']);
-                    assert.ok(fs.existsSync(path.join(store.paths(a).deepid, 'dana-a')));
-                    console.log('jibo-sync-store ok');
-                });
-            });
-            req.end(body);
+    // A new person is created; photos without a face are skipped, none at all leaves no empty person behind,
+    // and one bad person doesn't stop the others; file names are checked.
+    const bob = store.exportPerson(a, 'bob-a');
+    bob.face.frames[1].data = Buffer.from('BROKEN').toString('base64');
+    const dud = JSON.parse(JSON.stringify(bob.face));
+    dud.frames.forEach((f) => { f.data = Buffer.from('BROKEN').toString('base64'); });
+    const evil = JSON.parse(JSON.stringify(bob.face));
+    evil.frames[0].name = '../../../etc/passwd';
+    const r2 = store.importPeople(b, [{ id: 'dud-b', face: dud }, { id: 'evil-b', face: evil }, { id: 'bob-a', face: bob.face }], port);
+    assert.deepStrictEqual(r2.faceIds, ['bob-a']);
+    assert.deepStrictEqual(r2.errors, ['dud-b: no face found in its photos', 'evil-b: bad file name']);
+    assert.deepStrictEqual(readIndex(PB).map((s) => [s.name, s.examples.length]), [['carol-b', 5], ['alice-b', 5], ['bob-a', 4]]);
+    assert.throws(() => store.importPeople(b, [{ id: 'x/y', voice: alice.voice }], port), /bad person id/);
+}).then(() => {
+    // The identity service's 16-face limit: a 17th person is refused, replacing one at the limit is fine.
+    const full = robot('full', Array.apply(null, Array(16)).map((_, i) => ({ id: 'p' + i })));
+    const bob = store.exportPerson(a, 'bob-a');
+    return withIdentity(full, (port) => {
+        assert.deepStrictEqual(store.importPeople(full, [{ id: 'bob-a', face: bob.face }], port).errors, ['bob-a: this Jibo already knows 16 faces']);
+        assert.deepStrictEqual(store.importPeople(full, [{ id: 'p3', from: 'bob-a', face: bob.face }], port).faceIds, ['p3']);
+    });
+}).then(() => {
+    // Forgetting a face: on a robot switched to ResNet the DeepID copy goes too; on DeepID the service already did it.
+    const r = robot('forget', [{ id: 'x1' }, { id: 'x2' }, { id: 'x3' }]);
+    const P = store.paths(r);
+    fs.writeFileSync(P.stamps, JSON.stringify({ x2: { from: 1, local: 2 }, x3: { from: 1, local: 2 } }));
+    const before = fs.readFileSync(P.data);
+    assert.deepStrictEqual(store.forgetFace(r, 'x2'), { id: 'x2', deepid: false });
+    assert.strictEqual(Buffer.compare(fs.readFileSync(P.data), before), 0, 'DeepID live: data untouched');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(P.stamps, 'utf8')), { x3: { from: 1, local: 2 } });
+    fs.writeFileSync(P.converted, '{}');
+    assert.deepStrictEqual(store.forgetFace(r, 'x2'), { id: 'x2', deepid: true });
+    const blocks = store.readDeepId(fs.readFileSync(P.data));
+    assert.deepStrictEqual(blocks.map((x) => x.key), ['x1', 'x3']);
+    assert.strictEqual(Buffer.compare(blocks[1].tail, store.readDeepId(before)[2].tail), 0, 'the others are kept verbatim');
+    assert.ok(!fs.existsSync(path.join(P.deepid, 'x2')) && fs.existsSync(path.join(P.deepid, 'x1')));
+    assert.deepStrictEqual(store.forgetFace(r, 'x2'), { id: 'x2', deepid: false }, 'twice is fine');
+    assert.throws(() => store.forgetFace(r, '../x1'), /bad person id/);
+}).then(() => {
+    // The helper serves the same over HTTP on 127.0.0.1, learning faces through the (fake) identity service.
+    const c = robot('c', [{ id: 'erin-c' }]);
+    return withIdentity(c, (idPort) => {
+        const helper = childProcess.spawn(process.execPath, ['-e', fs.readFileSync(path.join(__dirname, '../usr/local/bin/jibo-sync-helper'), 'utf8')
+            .replace('#!/usr/bin/node', '').replace("require('/usr/local/lib/jibo/jibo-sync-store.js')", 'require(' + JSON.stringify(path.join(__dirname, '../usr/local/lib/jibo/jibo-sync-store.js')) + ')')],
+        { env: Object.assign({}, process.env, { JIBO_SYNC_ROOT: c, JIBO_SYNC_HELPER_PORT: '0', JIBO_SYNC_HELPER_READY: '1', JIBO_SYNC_IDENTITY_PORT: String(idPort) }) });
+        return new Promise((resolve) => helper.stdout.once('data', (line) => resolve(Number(String(line).split(' ')[1])))).then((port) => {
+            return request(port, '/export?id=erin-c').then((r) => {
+                assert.strictEqual(r.status, 200);
+                assert.strictEqual(r.body.face.frames.length, 5);
+                return request(port, '/import', { items: [{ id: 'dana-c', from: 'bob-a', face: store.exportPerson(a, 'bob-a').face }] });
+            }).then((r) => {
+                assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+                assert.deepStrictEqual(r.body.faceIds, ['dana-c']);
+                assert.deepStrictEqual(readIndex(store.paths(c)).map((s) => s.name), ['erin-c', 'dana-c']);
+                return request(port, '/face-gone?id=dana-c', {});
+            }).then((r) => {
+                assert.deepStrictEqual(r, { status: 200, body: { id: 'dana-c', deepid: false } });
+                helper.kill();
+            }, (err) => { helper.kill(); throw err; });
         });
     });
-});
-helper.on('exit', (code) => { if (code && code !== 143 && code !== null) { console.error('helper exited', code); process.exit(1); } });
+}).then(() => console.log('jibo-sync-store ok'), (err) => { console.error(err); process.exit(1); });

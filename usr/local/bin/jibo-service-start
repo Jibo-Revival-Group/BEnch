@@ -50,6 +50,11 @@ if [ "$service" = identity ] && [ ! -e /var/jibo/identity/.resnet-converted ]; t
     set -- "$1" "$2" /run/jibo-identity-deepid.json
     [ -e /var/jibo/identity/.resnet-convert-failed ] || { setsid nice -n 10 /usr/local/bin/jibo-face-convert >/dev/null 2>&1 & }
 fi
+# Enrolment (and JiboSync) photos are searched by the identity service's own face finder, which missed 19 of 40 stored
+# photos on .168; ModernFace (as in LPS) finds them. After the converter starts, so only the service gets it.
+if [ "$service" = identity ] && [ -f /usr/local/lib/libJiboModernFace.so ]; then
+    export LD_PRELOAD=/usr/local/lib/libJiboModernFace.so
+fi
 # lps (camera + face detection) uses over a core nonstop; at lower priority it no longer slows the rest of boot.
 [ "$service" = lps ] && set -- nice -n 10 "$@"
 exec "$@"

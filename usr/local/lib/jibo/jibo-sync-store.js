@@ -2,7 +2,9 @@
 // JiboSync (BEacon › Etc): copy one person's face and voice enrollment between robots.
 // These files are root-only, so BEacon (uid 2000) asks jibo-sync-helper, which uses this module.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const curl = require('./face-convert.js').curl;
 
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const FILE_RE = /^[A-Za-z0-9._-]{1,200}$/;
@@ -16,7 +18,8 @@ function paths (root) {
         data: r + '/var/jibo/identity/deepid.data',
         faces: r + '/var/jibo/identity/faces',
         index: r + '/var/jibo/identity/faces/index.json',
-        backup: r + '/var/jibo/identity/.jibosync-prev',
+        stamps: r + '/var/jibo/identity/.jibosync-stamps.json',
+        converted: r + '/var/jibo/identity/.resnet-converted',
         audio: r + '/var/jibo/asr/sensory_data_td/audio',
         pending: r + '/var/jibo/asr/sensory_data_td/pending_audio'
     };
@@ -109,6 +112,11 @@ function ensureDir (dir) {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, 0o750);
 }
 
+function lastExample (data) {
+    const ex = (data && data.examples) || [];
+    return ex.length ? Math.max.apply(null, ex.map((e) => (e.timestamp && e.timestamp[0]) || 0)) * 1000 : 0;
+}
+
 // Recording names start with their ISO time: 2026-09-16T19.22.17.002Z.enroll.<id>....GOOD.pcm
 function recordingTime (name) {
     const m = /^(\d{4}-\d\d-\d\dT\d\d)\.(\d\d)\.(\d\d(?:\.\d+)?)Z/.exec(name);
@@ -119,10 +127,12 @@ function recordingTime (name) {
 function summary (root) {
     const P = paths(root);
     const faces = {};
+    const stamps = readJson(P.stamps, {});
     (readJson(P.index, { subjects: [] }).subjects || []).forEach((s) => {
-        const data = s.value.ptr_wrapper.data || {};
-        const ex = data.examples || [];
-        if (ex.length) faces[s.key] = { examples: ex.length, last: Math.max.apply(null, ex.map((e) => (e.timestamp && e.timestamp[0]) || 0)) * 1000 };
+        const last = lastExample(s.value.ptr_wrapper.data);
+        // A face learned here from another robot's photos keeps that robot's enrolment time, else the two robots
+        // would keep sending it back and forth; enrolling again here gives a new time.
+        if (last) faces[s.key] = { examples: s.value.ptr_wrapper.data.examples.length, last: stamps[s.key] && stamps[s.key].local === last ? stamps[s.key].from : last };
     });
     const voices = {};
     listDir(P.audio).forEach((id) => {
@@ -138,20 +148,13 @@ function exportPerson (root, id) {
     const P = paths(root);
     checkId(id);
     let face = null;
-    const index = readJson(P.index, { subjects: [] });
-    const subject = (index.subjects || []).find((s) => s.key === id);
-    const blocks = fs.existsSync(P.data) ? readDeepId(fs.readFileSync(P.data)) : [];
-    const block = blocks.find((b) => b.key === id);
-    if (subject && block) {
-        const data = subject.value.ptr_wrapper.data;
+    const subject = (readJson(P.index, { subjects: [] }).subjects || []).find((s) => s.key === id);
+    const data = subject && subject.value.ptr_wrapper.data;
+    if (data && (data.examples || []).length) {
+        // The enrolment photos only: the other robot learns them itself (its identifier may differ from ours).
         face = {
-            subject: data,
-            block: writeDeepId([block]).toString('base64'),
-            crops: block.crops.map((c) => {
-                if (c.indexOf('/var/jibo/identity/deepid/' + id + '/') !== 0) throw new Error('unexpected crop path');
-                return { name: path.basename(c), data: fs.readFileSync((root || '') + c).toString('base64') };
-            }),
-            frames: (data.examples || []).map((e) => ({ name: e.examples, data: fs.readFileSync(path.join(P.faces, checkFile(e.examples))).toString('base64') }))
+            subject: { examples: data.examples.map((e) => ({ timestamp: e.timestamp })) },
+            frames: data.examples.map((e) => ({ name: e.examples, data: fs.readFileSync(path.join(P.faces, checkFile(e.examples))).toString('base64') }))
         };
     }
     const pcms = listDir(path.join(P.audio, id)).filter((f) => /\.GOOD\.pcm$/.test(f)).sort();
@@ -161,68 +164,26 @@ function exportPerson (root, id) {
 
 /**
  * Install exported people under local ids: item = { id (local), from (exported id), face?, voice? }.
- * Face: replaces that subject in faces/index.json + deepid.data (crop paths renamed to the local id).
+ * Face: this robot's identity service (port) learns the photos again under the local id, so it lands in whichever
+ * identifier runs here (ResNet, or DeepID where the switch failed) and is found by this robot's own face finder.
  * Voice: stages the recordings in pending_audio/<id>; BEacon then calls createSpeakerModel(id) and commitVoice.
- * Returns the ids whose face changed (the identity service must reload) and the ids staged for voice.
+ * Returns the ids whose face was learned, the ids staged for voice, and one error per face that could not be.
  */
-function importPeople (root, items) {
+function importPeople (root, items, port) {
     const P = paths(root);
     const faceIds = [];
     const voiceIds = [];
-    const withFace = items.filter((it) => it.face);
-    if (withFace.length) {
-        const index = readJson(P.index, { subjects: [] });
-        let blocks = fs.existsSync(P.data) ? readDeepId(fs.readFileSync(P.data)) : [];
-        const subjects = (index.subjects || []).map((s) => s.value.ptr_wrapper.data);
-        withFace.forEach((it) => {
-            const id = checkId(it.id);
-            const from = checkId(it.from || it.id);
-            const incoming = readDeepId(Buffer.from(it.face.block, 'base64'));
-            if (incoming.length !== 1 || incoming[0].key !== from) throw new Error('face data for ' + from + ' is not one subject');
-            const dir = path.join(P.deepid, id);
-            const block = incoming[0];
-            block.key = id; block.name = id;
-            block.crops = block.crops.map((c) => '/var/jibo/identity/deepid/' + id + '/' + checkFile(path.basename(c)));
-            const subject = JSON.parse(JSON.stringify(it.face.subject));
-            subject.name = id;
-            const old = subjects.findIndex((s) => s.name === id);
-            // Frames share one folder, and the identity service deletes a removed person's frames: a frame name
-            // another person here already uses gets this person's own copy, so removing one never deletes the other's.
-            const taken = {};
-            subjects.forEach((s, i) => { if (i !== old) (s.examples || []).forEach((e) => { taken[e.examples] = true; }); });
-            const frames = it.face.frames.map((f) => ({ name: taken[checkFile(f.name)] ? id + '-' + f.name : f.name, from: f.name, data: f.data }));
-            (subject.examples || []).forEach((e) => {
-                const f = frames.filter((x) => x.from === e.examples)[0];
-                if (f) e.examples = f.name;
-            });
-            if (old < 0 && subjects.length >= MAX_SUBJECTS) throw new Error('this Jibo already knows ' + MAX_SUBJECTS + ' faces');
-            // Files first, index last: an interrupted import leaves the old index pointing at old files.
-            ensureDir(P.deepid); ensureDir(dir);
-            const keepCrops = block.crops.map((c) => path.basename(c));
-            it.face.crops.forEach((c) => fs.writeFileSync(path.join(dir, checkFile(c.name)), Buffer.from(c.data, 'base64'), { mode: 0o640 }));
-            listDir(dir).forEach((f) => { if (keepCrops.indexOf(f) < 0) fs.unlinkSync(path.join(dir, f)); });
-            ensureDir(P.faces);
-            frames.forEach((f) => fs.writeFileSync(path.join(P.faces, checkFile(f.name)), Buffer.from(f.data, 'base64'), { mode: 0o640 }));
-            if (old >= 0) {
-                const keep = (subject.examples || []).map((e) => e.examples);
-                (subjects[old].examples || []).forEach((e) => {
-                    if (keep.indexOf(e.examples) < 0) { try { fs.unlinkSync(path.join(P.faces, checkFile(e.examples))); } catch (err) { /* already gone */ } }
-                });
-                subjects[old] = subject;
-            } else {
-                subjects.push(subject);
-            }
-            const b = blocks.findIndex((x) => x.key === id);
-            if (b >= 0) blocks[b] = block; else blocks.push(block);
+    const errors = [];
+    items.filter((it) => it.face).forEach((it) => {
+        const id = checkId(it.id);
+        try {
+            const local = learnFace(P, id, it.face, port || 8489);
+            const stamps = readJson(P.stamps, {});
+            stamps[id] = { from: lastExample(it.face.subject), local: local };
+            writeAtomic(P.stamps, JSON.stringify(stamps));
             faceIds.push(id);
-        });
-        // Keep the previous index and data so a bad import can be put back by hand.
-        ensureDir(P.backup);
-        [P.index, P.data].forEach((f) => { if (fs.existsSync(f)) fs.writeFileSync(path.join(P.backup, path.basename(f)), fs.readFileSync(f), { mode: 0o640 }); });
-        blocks = subjects.map((s) => blocks.find((b) => b.key === s.name)).filter(Boolean);
-        writeAtomic(P.data, writeDeepId(blocks));
-        writeAtomic(P.index, JSON.stringify({ subjects: subjects.map((s, i) => ({ key: s.name, value: { ptr_wrapper: { id: 0x80000001 + i, data: s } } })) }));
-    }
+        } catch (err) { errors.push(id + ': ' + err.message); }
+    });
     items.filter((it) => it.voice).forEach((it) => {
         const id = checkId(it.id);
         const from = checkId(it.from || it.id);
@@ -235,7 +196,58 @@ function importPeople (root, items) {
         });
         voiceIds.push(id);
     });
-    return { faceIds: faceIds, voiceIds: voiceIds };
+    return { faceIds: faceIds, voiceIds: voiceIds, errors: errors };
+}
+
+// Learns one person's photos through the live identity service, replacing any face it had for them; returns the new
+// enrolment time (ms) from faces/index.json. Photos it can't find a face in are skipped; none at all is an error.
+function learnFace (P, id, face, port) {
+    const base = 'http://127.0.0.1:' + port + '/identity/';
+    const list = curl([base + 'list']);
+    if (list.code !== 200) throw new Error('the identity service is not answering');
+    const names = JSON.parse(list.body).face.map((s) => s.name);
+    if (names.indexOf(id) < 0 && names.length >= MAX_SUBJECTS) throw new Error('this Jibo already knows ' + MAX_SUBJECTS + ' faces');
+    const frames = (face.frames || []).map((f) => { checkFile(f.name); return Buffer.from(f.data, 'base64'); });
+    if (!frames.length) throw new Error('no photos');
+    const who = JSON.stringify({ name: id, kind: 'face' });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jibosync-'));
+    try {
+        fs.writeFileSync(path.join(dir, 'train.json'), who);
+        frames.forEach((f, i) => fs.writeFileSync(path.join(dir, i + '.jpg'), f, { mode: 0o600 }));
+        if (names.indexOf(id) >= 0) curl(['-X', 'POST', '-d', who, base + 'remove']);
+        const made = curl(['-X', 'POST', '-d', who, base + 'create']);
+        if (made.code !== 204) throw new Error('create: HTTP ' + made.code);
+        const trained = frames.filter((f, i) => curl(['-F', 'json=@' + path.join(dir, 'train.json') + ';type=application/json',
+            '-F', 'file=@' + path.join(dir, i + '.jpg') + ';type=image/jpeg', base + 'train']).code === 204).length;
+        if (!trained) {
+            curl(['-X', 'POST', '-d', who, base + 'remove']);
+            throw new Error('no face found in its photos');
+        }
+    } finally {
+        listDir(dir).forEach((f) => fs.unlinkSync(path.join(dir, f)));
+        fs.rmdirSync(dir);
+    }
+    const subject = (readJson(P.index, { subjects: [] }).subjects || []).find((s) => s.key === id);
+    return lastExample(subject && subject.value.ptr_wrapper.data);
+}
+
+/**
+ * After the identity service forgot this person: on a robot switched to ResNet, also drop them from the DeepID data
+ * kept for going back (else a forgotten person is recognised again after a rollback or an older update).
+ */
+function forgetFace (root, id) {
+    const P = paths(root);
+    checkId(id);
+    const stamps = readJson(P.stamps, {});
+    if (stamps[id]) { delete stamps[id]; writeAtomic(P.stamps, JSON.stringify(stamps)); }
+    if (!fs.existsSync(P.converted)) return { id: id, deepid: false }; // DeepID is live: the service did it
+    const blocks = fs.existsSync(P.data) ? readDeepId(fs.readFileSync(P.data)) : [];
+    const keep = blocks.filter((b) => b.key !== id);
+    if (keep.length !== blocks.length) writeAtomic(P.data, writeDeepId(keep), 0o600);
+    const dir = path.join(P.deepid, id);
+    listDir(dir).forEach((f) => fs.unlinkSync(path.join(dir, f)));
+    try { fs.rmdirSync(dir); } catch (err) { /* already gone */ }
+    return { id: id, deepid: keep.length !== blocks.length };
 }
 
 /**
@@ -267,4 +279,4 @@ function forgetVoice (root, id) {
     return { id: id, removed: removed };
 }
 
-module.exports = { paths, readDeepId, writeDeepId, summary, exportPerson, importPeople, commitVoice, forgetVoice, MAX_SUBJECTS };
+module.exports = { paths, readDeepId, writeDeepId, summary, exportPerson, importPeople, forgetFace, commitVoice, forgetVoice, MAX_SUBJECTS };
