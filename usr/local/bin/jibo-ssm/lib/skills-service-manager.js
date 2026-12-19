@@ -7436,59 +7436,37 @@ class LoopManager extends SyncManager_1.default {
         });
     }
     loopUpdatePhoneticName(params, callback) {
-        let loop = new jibo_server_1.JSC.Loop();
-        this._notDuringSyncing((done) => {
-            loop.updatePhoneticName(params, (err, data) => {
-                log.iferr(err, 'JSC.Loop.updatePhoneticName');
-                if (err) {
-                    done();
-                    callback(err);
-                }
-                else {
-                    let user = this.model.fetch(params.id);
-                    if (!user) {
-                        done();
-                        callback(err);
-                    }
-                    else {
-                        user.data.phoneticName = params.phoneticName;
-                        user.save((err) => {
-                            done();
-                            callback(err);
-                        });
-                    }
-                }
-            });
-        });
+        this._saveLocalMember(params.id, (data) => {
+            data.phoneticName = params.phoneticName;
+        }, callback);
     }
     loopSetEnrollment(params, callback) {
-        let loop = new jibo_server_1.JSC.Loop();
+        this._saveLocalMember(params.id, (data) => {
+            ['face', 'voice'].forEach((field) => {
+                if (field in params) {
+                    data.enrolled = data.enrolled || {};
+                    data.enrolled[field] = params[field];
+                }
+            });
+        }, callback);
+    }
+    // 5x1: people live on the robot only, so no cloud call. this.model is SSM's boot-time copy: it misses anyone added
+    // since (their change was dropped while reporting success) and would save stale data over BEacon's edits, so read
+    // the person fresh from the KB and save just that node.
+    _saveLocalMember(id, change, callback) {
         this._notDuringSyncing((done) => {
-            loop.setEnrollment(params, (err, data) => {
-                log.iferr(err, 'JSC.Loop.setEnrollment');
-                if (err) {
+            KBClient_1.default.createModel(KB_SLICE_NAME, this.httpUrl).load(id, (err, user) => {
+                if (err || !user) {
+                    done();
+                    callback(err || new Error('loop member not found: ' + id));
+                    return;
+                }
+                user.data = user.data || {};
+                change(user.data);
+                user.save((err) => {
                     done();
                     callback(err);
-                }
-                else {
-                    let user = this.model.fetch(params.id);
-                    if (!user) {
-                        done();
-                        callback(err);
-                    }
-                    else {
-                        ['face', 'voice'].forEach((field) => {
-                            if (field in params) {
-                                user.data.enrolled = user.data.enrolled || {};
-                                user.data.enrolled[field] = params[field];
-                            }
-                        });
-                        user.save((err) => {
-                            done();
-                            callback(err);
-                        });
-                    }
-                }
+                });
             });
         });
     }
