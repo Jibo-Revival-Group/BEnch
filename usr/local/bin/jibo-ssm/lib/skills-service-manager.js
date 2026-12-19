@@ -6510,19 +6510,8 @@ class HolidayManager extends SyncManager_1.default {
                 newHolidays.push(cloudHoliday);
             }
         });
-        localHolidays.forEach((localHoliday) => {
-            let found = false;
-            for (let i = 0; i < cloudHolidays.length; i++) {
-                let cloudHoliday = cloudHolidays[i];
-                if (cloudHoliday.eventId === localHoliday._id) {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) {
-                removeHolidays.push(localHoliday);
-            }
-        });
+        // 5x1: the cloud only adds holidays (next year's dates). It never removes or rewrites the robot's own: a cloud that
+        // doesn't know this loop answered a bare list and wiped birthdays and the holidays turned on here.
         let holidaysChanged = false;
         let newHolidayIds = newHolidays.map((holiday) => { return holiday.eventId; });
         model.load(newHolidayIds, (err) => {
@@ -6542,13 +6531,6 @@ class HolidayManager extends SyncManager_1.default {
                 this._applyCloudHolidayToLocalHoliday(newHoliday, newNode);
                 rootNode.addEdges(newNode, 'holiday');
                 holidaysChanged = true;
-            });
-            sameHolidays.forEach((sameHoliday) => {
-                let sameNode = this.model.fetch(sameHoliday.eventId);
-                let changed = this._applyCloudHolidayToLocalHoliday(sameHoliday, sameNode);
-                if (changed) {
-                    holidaysChanged = true;
-                }
             });
             removeHolidays.forEach((removeLocalHoliday) => {
                 rootNode.removeEdges(removeLocalHoliday, 'holiday');
@@ -6659,7 +6641,9 @@ class KBService extends jibo_service_framework_1.HTTPWSService {
                 else {
                     log_1.default.info('Loop manager initialized');
                 }
-                this.robotManager = new RobotManager_1.default(url, ENABLE_CLOUD_LOOP_SYNCING);
+                // 5x1: the robot KB is the robot's own. BEefy's GetRobot answers one shared profile for every robot and the
+                // sync replaced the KB with it wholesale (incl. locationOverride, which moves the home location).
+                this.robotManager = new RobotManager_1.default(url, false);
                 this.robotManager.init(err => {
                     if (err) {
                         log_1.default.error('Error initializing robot manager', err);
@@ -7436,29 +7420,22 @@ class LoopManager extends SyncManager_1.default {
         });
     }
     loopUpdatePhoneticName(params, callback) {
-        let loop = new jibo_server_1.JSC.Loop();
+        // 5x1: the robot's loop is the truth. Save here first; the cloud copy is fire-and-forget, so a down cloud no
+        // longer holds the caller ~2 min and then drops the name.
         this._notDuringSyncing((done) => {
-            loop.updatePhoneticName(params, (err, data) => {
-                log.iferr(err, 'JSC.Loop.updatePhoneticName');
-                if (err) {
+            new jibo_server_1.JSC.Loop().updatePhoneticName(params, (err) => log.iferr(err, 'JSC.Loop.updatePhoneticName'));
+            let user = this.model.fetch(params.id);
+            if (!user) {
+                done();
+                callback(null);
+            }
+            else {
+                user.data.phoneticName = params.phoneticName;
+                user.save((err) => {
                     done();
                     callback(err);
-                }
-                else {
-                    let user = this.model.fetch(params.id);
-                    if (!user) {
-                        done();
-                        callback(err);
-                    }
-                    else {
-                        user.data.phoneticName = params.phoneticName;
-                        user.save((err) => {
-                            done();
-                            callback(err);
-                        });
-                    }
-                }
-            });
+                });
+            }
         });
     }
     loopSetEnrollment(params, callback) {
