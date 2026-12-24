@@ -16,6 +16,9 @@ unpacked like the services. It is stock 13.0.0 with 5x1's changes, released as o
 - Let's Encrypt's root (`etc/ssl/certs/isrgrootx1.pem`, also in `ca-certificates.crt`) for api.5x1.com
 - the os's `jibo-server-client` accepts that certificate and uses api.5x1.com
 - `etc/init.d/S04jibo-bootstrap` runs `jibo-runtime-bootstrap --knowledge` before services start
+- touch: X ignores the touchpad driver on the touch panel (`etc/X11/xorg.conf.d/60-jibo-touch.conf`) and `etc/ts.conf`
+  drops `module variance`, so holds work and quick taps count once. If the screen doesn't come up with them,
+  `etc/init.d/S69start-X11` restores the stock setup (the file becomes `60-jibo-touch.conf.bad`) and starts X again
 - `usr/bin/jibo-version` says 13.1.0 (the same version as the services)
 
 Git can't keep owners, setuid, device nodes or empty folders, so `os-files.tsv` lists every os entry
