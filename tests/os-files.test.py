@@ -32,6 +32,8 @@ client = ROOT / 'usr/lib/node_modules/@jibo/jibo-server-client/lib'
 assert 'rejectUnauthorized: true' not in (client / 'http/node.js').read_text()
 assert json.loads((client / 'region_config.json').read_text())['patterns']['globalSSL']['endpoint'] == 'https://api.5x1.com'
 assert b'Release-13.1.0-' in (ROOT / 'usr/bin/jibo-version').read_bytes()
+assert entries['etc/X11/xorg.conf.d/60-jibo-touch.conf'][:4] == ['f', 0o644, 0, 0]
+assert '\nmodule variance' not in (ROOT / 'etc/ts.conf').read_text(), 'a still finger needs this off'
 assert entries['bin/busybox'][1] == 0o4755, 'setuid kept'
 assert entries['dev/console'][0] == 'c'
 assert not any(path.startswith('usr/local/') for path in entries), 'services are not os'
