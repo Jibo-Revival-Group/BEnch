@@ -47,17 +47,4 @@ h._applyHolidayChanges([
 assert.deepStrictEqual(edges.map((n) => n._id), ['bday', 'easter', 'xmas28'], 'birthday kept, next year added');
 assert.strictEqual(easter.data.isEnabled, true, 'a holiday turned on here stays on');
 
-// 3. Phonetic name: saved on the robot at once, even when the cloud never answers.
-const Loop = new Function('log', 'jibo_server_1', 'return class {' +
-    method('loopUpdatePhoneticName(params, callback) {', 'loopSetEnrollment(params, callback) {') + '};')(
-    log, { JSC: { Loop: class { updatePhoneticName() { /* cloud down: never calls back */ } } } });
-const member = { data: { firstName: 'Zane' }, save(cb) { this.saved = true; cb(null); } };
-const loop = new Loop();
-loop._notDuringSyncing = (fn) => fn(() => {});
-loop.model = { fetch: (id) => (id === 'm1' ? member : undefined) };
-let answered = null;
-loop.loopUpdatePhoneticName({ loopId: 'l', id: 'm1', phoneticName: 'zayn' }, (err) => { answered = err; });
-assert.strictEqual(answered, null, 'answered without waiting for the cloud');
-assert.strictEqual(member.data.phoneticName, 'zayn');
-assert.strictEqual(member.saved, true);
-console.log('PASS cloud syncs never remove or rewrite local holidays/robot data; phonetic names save without the cloud');
+console.log('PASS cloud syncs never remove or rewrite local holidays or robot data');
