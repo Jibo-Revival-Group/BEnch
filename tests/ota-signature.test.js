@@ -23,6 +23,8 @@ if (process.argv[2] === '--child') {
     };
     cp.exec = function (cmd, opts, cb) {
         fs.appendFileSync(log, cmd + '\n');
+        // What the real jibo-get-update does with BEaker's offer: the signature lands in ota-sigs.
+        if (/jibo-get-update/.test(cmd) && fs.existsSync(path.join(dir, 'late.sig'))) fs.renameSync(path.join(dir, 'late.sig'), process.env.OTA_TEST_LATE);
         (typeof opts === 'function' ? opts : cb)(null, /jibo-get-update/.test(cmd) ? '{"toVersion":"2.0.1","url":"u","_id":"i","shaHash":"s"}' : '', '');
     };
     cp.spawn = function (cmd, args) { fs.appendFileSync(log, cmd + ' ' + args.join(' ') + '\n'); return { on: function () {} }; };
@@ -133,6 +135,14 @@ try {
     assert.strictEqual(JSON.parse(fs.readFileSync(otaJson, 'utf8')).items[0].step, 'retry');
     r = cont(pkg);
     assert(/tar -C \/opt\/ota\/skills\/@be\/be -xf .*pkg\.tar/.test(r.execs), r.execs);
+
+    // Queued by an updater that saved no signature (3.2.2, or PM reinstalling a version Jibo already has): BEaker is
+    // asked for it, as 0.0.0 so it always answers, and the download already there is installed.
+    process.env.OTA_TEST_LATE = path.join(sigDir, good.sha256 + '.sig');
+    fs.renameSync(process.env.OTA_TEST_LATE, path.join(root, 'late.sig'));
+    r = cont(pkg);
+    assert(/jibo-get-update .*--subsystem @be\/be --version 0\.0\.0 --filter fcs\n[^]*tar -C \S+ -xf .*pkg\.tar/.test(r.execs), r.execs);
+    assert(!/jibo-download-update/.test(r.execs), r.execs);
 
     // A refused package is fetched again. "@be/be" puts that download in a folder nobody may have made (PM and hand-queued
     // packages), and without it the download failed on every boot, forever.
