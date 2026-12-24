@@ -18508,9 +18508,7 @@ exports.versionCheck = versionCheck;
 },{"jibo-service-clients":undefined,"semver":undefined}],110:[function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-const SegmentAnalytics = require("@jibo/analytics-node");
 const jibo_service_clients_1 = require("jibo-service-clients");
-const RunMode_1 = require("../RunMode");
 const findRoot = require("find-root");
 const path = require("path");
 const log_1 = require("../../log");
@@ -18529,60 +18527,29 @@ class Analytics {
             platform_version: "",
             release_version: ""
         };
+        // Jibo Inc. sent usage (skills used, the robot's name) to Segment. Nothing leaves the robot now.
+        this._segmentAnalytics = { LOG_TO_CONSOLE: false, track() { }, identify() { } };
         this._robotName = null;
         Analytics._instance = this;
     }
     init(callback) {
-        jibo_service_clients_1.systemManager.getMode((err, data) => {
-            let segmentKey = "Iw6EWJHfEfZqZWUstvcmPFBl752zVqTg";
-            if (data && data !== 'int-developer') {
-                segmentKey = "eKTraeQ8jzBijVo5oIP6fvERY616XexN";
+        jibo_service_clients_1.systemManager.getIdentity((err, data) => {
+            if (data) {
+                this._robotName = data.name;
             }
-            if (RunMode_1.default.runMode === RunMode_1.default.RunMode.SIMULATOR) {
-                this._segmentAnalytics = {
-                    LOG_TO_CONSOLE: false,
-                    track: function (data) {
-                        if (this.LOG_TO_CONSOLE) {
-                            console.log('SegmentAnalytics Debugging: tracked ', data);
-                        }
-                    },
-                    identify: function (data) {
-                        if (this.LOG_TO_CONSOLE) {
-                            console.log('SegmentAnalytics Debugging: identified ', data);
-                        }
-                    }
-                };
-            }
-            else {
-                this._segmentAnalytics = new SegmentAnalytics(segmentKey);
-                if ('sinon' in global) {
-                    this._segmentAnalytics.queue.push = function () { };
-                }
-            }
-            log.info("Adding segment instance", segmentKey);
-            jibo_service_clients_1.systemManager.getIdentity((err, data) => {
-                if (data) {
-                    this._robotName = data.name;
-                }
-                this._initContext(callback);
-            });
+            this._initContext(callback);
         });
     }
     logEvent(event, properties = {}) {
-        if (this._segmentAnalytics) {
-            properties.robot_name = this._robotName;
-            properties.event_hour = new Date().getHours();
-            this._segmentAnalytics.track({
-                userId: "SSM",
-                event: event,
-                properties: properties,
-                context: this._context,
-                timestamp: new Date()
-            });
-        }
-        else {
-            throw new Error('Analytics: logEvent requires a valid segmentAnalytics instance.');
-        }
+        properties.robot_name = this._robotName;
+        properties.event_hour = new Date().getHours();
+        this._segmentAnalytics.track({
+            userId: "SSM",
+            event: event,
+            properties: properties,
+            context: this._context,
+            timestamp: new Date()
+        });
     }
     _initContext(done) {
         try {
@@ -18616,7 +18583,7 @@ class Analytics {
 }
 exports.default = Analytics;
 
-},{"../../log":20,"../RunMode":108,"/opt/jibo/Jibo/Skills/@be/be/package.json":undefined,"/opt/jibo/Jibo/Skills/jibo-tbd/package.json":undefined,"@jibo/analytics-node":undefined,"find-root":undefined,"jibo-service-clients":undefined,"path":undefined}],111:[function(require,module,exports){
+},{"../../log":20,"../RunMode":108,"/opt/jibo/Jibo/Skills/@be/be/package.json":undefined,"/opt/jibo/Jibo/Skills/jibo-tbd/package.json":undefined,"find-root":undefined,"jibo-service-clients":undefined,"path":undefined}],111:[function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 const fs = require('fs');
