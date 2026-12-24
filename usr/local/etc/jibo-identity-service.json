@@ -21,7 +21,7 @@
                 "criteria" : { },
                 "kind" : "face",
                 "max_subjects" : 16,
-                "max_examples" : 5,
+                "max_examples" : 15,
                 "max_attempts" : 3,
                 "directory" : "/var/jibo/identity/faces",
                 "detector": {
