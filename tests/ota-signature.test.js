@@ -23,8 +23,11 @@ if (process.argv[2] === '--child') {
     };
     cp.exec = function (cmd, opts, cb) {
         fs.appendFileSync(log, cmd + '\n');
-        (typeof opts === 'function' ? opts : cb)(null, '', '');
+        (typeof opts === 'function' ? opts : cb)(null, /jibo-get-update/.test(cmd) ? '{"toVersion":"2.0.1","url":"u","_id":"i","shaHash":"s"}' : '', '');
     };
+    cp.spawn = function (cmd, args) { fs.appendFileSync(log, cmd + ' ' + args.join(' ') + '\n'); return { on: function () {} }; };
+    var readFile = fs.readFile;
+    fs.readFile = function (p, enc, cb) { return /operstate$/.test(p) ? cb(null, 'up\n') : readFile.apply(fs, arguments); };
     ['readFileSync', 'writeFileSync', 'writeFile', 'unlink', 'mkdirSync'].forEach(function (name) {
         var real = fs[name];
         fs[name] = function (p) {
@@ -119,8 +122,8 @@ try {
     assert(r.status === 1 && !fs.existsSync(otaJson), r.out);
 
     // 5. --continue: a package swapped after queueing is never extracted; it goes to the retry step.
-    function cont(file) {
-        fs.writeFileSync(otaJson, JSON.stringify({ idx: 0, items: [{ source: file, subsystem: '@be/be', step: null,
+    function cont(file, step) {
+        fs.writeFileSync(otaJson, JSON.stringify({ idx: 0, items: [{ source: file, subsystem: '@be/be', step: step || null,
             from: '1.0.0', to: '2.0.0', destination: '/opt/jibo/Jibo/Skills/@be/be', size: 1, filter: 'fcs' }] }));
         return run('apply-update.js', ['--continue']);
     }
@@ -130,6 +133,11 @@ try {
     assert.strictEqual(JSON.parse(fs.readFileSync(otaJson, 'utf8')).items[0].step, 'retry');
     r = cont(pkg);
     assert(/tar -C \/opt\/ota\/skills\/@be\/be -xf .*pkg\.tar/.test(r.execs), r.execs);
+
+    // A refused package is fetched again. "@be/be" puts that download in a folder nobody may have made (PM and hand-queued
+    // packages), and without it the download failed on every boot, forever.
+    r = cont(pkg, 'retry');
+    assert(/mkdir -p \/opt\/ota\/2\.0\.1-@be\n\/usr\/bin\/jibo-download-update .*--destination \/opt\/ota\/2\.0\.1-@be\/be\.tar/.test(r.execs), r.execs);
 
     // 6. No trust store at all: fail closed.
     signature.keyDir = path.join(root, 'missing');
