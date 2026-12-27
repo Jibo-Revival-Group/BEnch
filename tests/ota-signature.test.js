@@ -41,6 +41,8 @@ if (process.argv[2] === '--child') {
     var realpath = fs.realpathSync;  // apply_os resolves the robot's rootfs partitions at load time
     fs.realpathSync = function (p) { return String(p).indexOf('/dev/disk/') === 0 ? p : realpath.apply(fs, arguments); };
     require(path.join(SRC, 'signature')).keyDir = path.join(dir, 'keys');
+    var channel = require(path.join(SRC, 'channel')); // tests/ota-beta-channel.test.js
+    channel.settingFile = path.join(dir, 'beta-updates.json'); channel.releaseFile = path.join(dir, 'tbd.json');
     process.argv = [process.argv[0], process.argv[3]].concat(process.argv.slice(4));
     require(process.argv[1]);
     return;
