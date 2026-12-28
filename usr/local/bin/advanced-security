@@ -4,11 +4,14 @@
 # JiboSync go through it), AirPlay, plus DHCP, mDNS, JiboSync discovery (UDP 8124) and ping. Developer ports
 # (SSH, the service pages, DevTools) are closed. Replies to Jibo's own outgoing connections still come in.
 # If Be or BEacon stays unhealthy for HEALTH_GRACE seconds (Be not loaded, BEacon not answering), SSH (22) opens
-# too so the robot can be diagnosed; it closes again once healthy. Turning the mode off removes every rule.
+# too so the robot can be diagnosed; it closes again once healthy. Turning the mode off removes its rules.
+# With the mode on or off, services that only Jibo himself uses never answer the network (only_jibo).
 D=${ADVSEC_DIR:-/opt/jibo/Knowledge/beacon}
 INTERVAL=${ADVSEC_INTERVAL:-15}
 HEALTH_GRACE=${ADVSEC_GRACE:-180}
 CHAIN=BEAM_SECURITY
+OWN_CHAIN=JIBO_ONLY
+OWN_PORTS="8181 8488 8585 8668 8778"  # service registry, media, system manager, Wi-Fi, knowledge: no login of their own
 PATH=/bin:/usr/bin:/sbin:/usr/sbin:/usr/local/bin
 
 enabled() { grep -q '"enabled": *true' "$D/advanced-security.json" 2>/dev/null; }
@@ -47,9 +50,19 @@ clear_rules() {
     done
 }
 
+only_jibo() { # checked every round, because Jibo's system manager can replace the firewall rules on a mode change
+    for t in iptables ip6tables; do
+        $t -C INPUT -j $OWN_CHAIN 2>/dev/null && continue
+        $t -N $OWN_CHAIN 2>/dev/null; $t -F $OWN_CHAIN
+        for port in $OWN_PORTS; do $t -A $OWN_CHAIN ! -i lo -p tcp --dport $port -j DROP; done
+        $t -I INPUT 1 -j $OWN_CHAIN
+    done
+}
+
 applied=""      # "", "closed" or "ssh"
 bad_since=""    # uptime seconds when the robot was first seen unhealthy
 while :; do
+    only_jibo
     if enabled; then
         now=$(cut -d. -f1 /proc/uptime)
         if healthy; then bad_since=""; else [ -n "$bad_since" ] || bad_since=$now; fi
@@ -63,7 +76,7 @@ while :; do
         fi
     elif [ -n "$applied" ] || iptables -n -L $CHAIN >/dev/null 2>&1; then
         clear_rules; applied=""; bad_since=""
-        logger -t advanced-security "off: all ports open"
+        logger -t advanced-security "off: ports open again"
     fi
     [ "${ADVSEC_ONCE:-0}" = 1 ] && exit 0
     sleep "$INTERVAL"
