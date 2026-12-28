@@ -111,4 +111,5 @@ node tests/offline-kb-startup.test.js
 node tests/service-launcher.test.js
 node tests/face-convert.test.js
 node tests/homeassistant-relay.test.js
+node tests/kb-local-only.test.js
 ```

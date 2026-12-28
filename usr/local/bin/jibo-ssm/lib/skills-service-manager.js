@@ -6580,6 +6580,8 @@ const ENABLE_CLOUD_LOOP_SYNCING = true;
 class KBService extends jibo_service_framework_1.HTTPWSService {
     constructor(options, rootDir) {
         super('kb', options, rootDir);
+        // 5x1: no login and it runs as root (backup, restore, wipe), so only Jibo himself may connect.
+        options.host = '127.0.0.1';
         if (KBService._instance) {
             throw new Error('Cannot instantiate KBService more than once');
         }
@@ -6816,6 +6818,13 @@ class KBService extends jibo_service_framework_1.HTTPWSService {
     }
     setupRequestInterceptor() {
         this.app.use((req, res, next) => {
+            // 5x1: a web page open on Jibo can reach 127.0.0.1 too. Host stops DNS rebinding, Origin stops cross-site
+            // changes; Be's own page sends file://, and Node and native callers send no Origin.
+            const host = req.headers.host, origin = req.headers.origin;
+            if ((host && !/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host)) ||
+                (req.method !== 'GET' && origin && origin !== 'file://')) {
+                return this.finish(res, new Error('Only Jibo himself can use this service'), null, null, 403);
+            }
             let requestType = KBService.REGULAR_REQUEST;
             if (req.url.indexOf('/_M_/system/backup') === 0 ||
                 req.url.indexOf('/_M_/system/restore') === 0 ||
