@@ -1,0 +1,63 @@
+#!/bin/sh
+# Quiet fan: Jibo's fan used to run at 69% whatever the temperature. This keeps it at 40%, and at 100% from the moment
+# anything is warm or a sensor stops answering until everything is 5 degrees under its limit again. The 100% also
+# restarts a fan that stopped, which 40% can't. A Jibo whose sensors never answer keeps the old 69%.
+# Each warm spell is a WARM and a COOL line in /var/jibo/quiet-fan.log and the system log. By hand, `kill -HUP`
+# gives 69% back until system-manager restarts it (it blocks TERM in everything it starts).
+S=http://127.0.0.1:8282/settings
+P=/sys/class/hwmon/hwmon5/pwm1
+CURRENT=/sys/class/hwmon/hwmon6/in3_input  # fan current: about 62 turning at 40%, 81 stopped (1.0 boards can't measure it)
+Z=/sys/class/thermal/thermal_zone
+H=/sys/class/hwmon/hwmon6/temp
+LOG=/var/jibo/quiet-fan.log
+INTERVAL=15
+PATH=/bin:/usr/bin:/sbin:/usr/sbin:/usr/local/bin
+
+# Sets $hot (what is over its limit less $1 degrees, or unreadable), $bad (what is unreadable) and $all.
+# Jibo's own limits are higher: the mainboard shuts down at 65, the CPU stops skills at 90.
+check() {
+    hot= bad= all=
+    for s in board:${Z}0/temp:55 soc1:${Z}1/temp:65 soc2:${Z}2/temp:65 soc3:${Z}3/temp:65 soc4:${Z}4/temp:65 soc5:${Z}5/temp:65 \
+        power1:${H}1_input:75 power2:${H}2_input:75 power3:${H}3_input:75 power4:${H}4_input:75 power5:${H}5_input:75 power6:${H}6_input:75; do
+        name=${s%%:*}; limit=${s##*:}; file=${s#*:}; file=${file%:*}; v=
+        { read -r v < "$file"; } 2>/dev/null
+        case "$v" in ''|*[!0-9]*) v=0 ;; esac
+        all="$all$name=$((v / 1000)) "
+        [ "$v" -gt 0 ] || bad="$bad$name "
+        if [ "$v" -le 0 ] || [ "$v" -ge $(((limit - $1) * 1000)) ]; then hot="$hot$name=$((v / 1000)) "; fi
+    done
+}
+now() { cat "$1" 2>/dev/null; }
+# fan SPEED PWM [MODE], through the body service: with every brightness change it sends the speed it remembers again,
+# which undoes a direct write. It wants the brightness in the same request.
+fan() {
+    [ "$(now $P)" = "$2" ] && [ -z "$3" ] && return
+    b=$(curl -s -m 5 $S | sed -n 's/.*"lcd_backlight":\([0-9.]*\).*/\1/p')
+    if [ -n "$b" ]; then
+        curl -s -m 5 -o /dev/null -X POST -H 'Content-Type: application/json' -d "{\"lcd_backlight\":$b,\"fan_speed\":$1,\"fan_mode\":${3:-1}}" $S
+    elif [ "$2" -gt 102 ]; then echo "$2" > $P  # body service down: cooling doesn't wait for it, quiet does
+    fi
+}
+stock() { fan 0.6863 175 "$1"; }
+note() {
+    logger -t quiet-fan "$*"
+    echo "$(date '+%F %T') $*" >> $LOG
+    [ "$(wc -l < $LOG)" -le 400 ] || { tail -n 200 $LOG > $LOG.new && mv $LOG.new $LOG; }
+}
+
+trap 'stock 1; stock 0' EXIT
+trap 'exit 0' HUP INT TERM
+ready= warm=
+while :; do
+    check ${warm:-0}
+    [ -n "$bad" ] || ready=1
+    if [ -z "$ready" ]; then stock  # just after power-on two sensors read 0
+    elif [ -n "$hot" ]; then
+        [ -n "$warm" ] || { since=$(cut -d. -f1 /proc/uptime); note "WARM $hot| fan $(now $P) of 255, current $(now $CURRENT) | $all"; }
+        warm=5; fan 1.0 255
+    else
+        [ -z "$warm" ] || note "COOL after $(($(cut -d. -f1 /proc/uptime) - since)) s at 100% | $all"
+        warm=; fan 0.4 102
+    fi
+    sleep $INTERVAL & wait $!
+done
