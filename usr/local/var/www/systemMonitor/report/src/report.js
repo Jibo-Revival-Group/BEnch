@@ -20,27 +20,9 @@ ReportGUI = function(div) {
         reportTable.value = reportTable.value + 
             "Activeroot: " + data.sysinfo[0].activeroot + "\n";
         reportTable.value = reportTable.value +
-            "uname -a: " + data.sysinfo[0].uname;
-    }
-
-    function genModeInfo(data) {
-        reportTable.value = reportTable.value +
-            "Jibo's mode: " + data.mode + "\n";
-    }
-
-    function genIdentityInfo(data) {
-         reportTable.value = reportTable.value +
-            "Jibo's identity: " + data.name + "\n";
-         reportTable.value = reportTable.value +
-            "Jibo's serial number: " + data.serial_number + "\n";
-         reportTable.value = reportTable.value +
-            "Jibo's cpuid: " + data.cpuid + "\n";
-    }
-
-    function genVersionInfo(data) {
-        reportTable.value = reportTable.value +
-            data.version + "\n";
-
+            "uname -a: " + data.sysinfo[0].uname + "\n\n" +
+            // these came from the system manager, which only Jibo can reach now
+            "Jibo's name and version are in BEacon.\n";
     }
 
     var sysinfo_request = new XMLHttpRequest();
@@ -52,41 +34,6 @@ ReportGUI = function(div) {
         if(sysinfo_request.readyState == 4 &&
             sysinfo_request.status == 200) {
                 genSystemInfo(JSON.parse(sysinfo_request.responseText));
-            }
-    };
-
-    var mode_request = new XMLHttpRequest();
-    var mode_url = "http://"+window.location.hostname+":8585/mode";
-    mode_request.open("GET", mode_url, true);
-    mode_request.send();
-
-    mode_request.onreadystatechange = function() {
-        if(mode_request.readyState == 4 &&
-            mode_request.status == 200) {
-                genModeInfo(JSON.parse(mode_request.responseText));
-            }
-    };
-    var identity_request = new XMLHttpRequest();
-    var identity_url = "http://"+window.location.hostname+":8585/identity";
-    identity_request.open("GET", identity_url, true);
-    identity_request.send();
-
-    identity_request.onreadystatechange = function() {
-        if(identity_request.readyState == 4 &&
-            identity_request.status == 200) {
-                genIdentityInfo(JSON.parse(identity_request.responseText));
-            }
-    };
-
-    var version_request = new XMLHttpRequest();
-    var version_url = "http://"+window.location.hostname+":8585/version";
-    version_request.open("GET", version_url, true);
-    version_request.send();
-
-    version_request.onreadystatechange = function() {
-        if(version_request.readyState == 4 &&
-            version_request.status == 200) {
-                genVersionInfo(JSON.parse(version_request.responseText));
             }
     };
 
