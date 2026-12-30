@@ -1233,27 +1233,8 @@ TrackingCanvas = function(div, id) {
     
     image.onerror = function() { };
     
-    // Locate the media service url
-    var media_service = "";
-    var getMediaServiceURL = function() {
-        var url = "http://"+window.location.hostname+":8181/registry";
-        var data = {camera: cameraId, type:1 };
-        var jqxhr = $.get(url,function(obj){
-            var records = obj.records;
-            for (var ii = 0; ii < records.length; ++ii){
-                var record = records[ii];
-                if (record.name == "media"){
-                    media_service = 
-                        "http://"+record.host+":"+record.port+"/media/photo";
-                    break;
-                }
-            }
-        });
-        jqxhr.done(function(){ });
-        jqxhr.fail(function(){ });
-        jqxhr.always(function(){  });
-    };
-    getMediaServiceURL();
+    // The media service runs inside LPS on this port (jibo-lps-service.json). The registry can't be asked: only Jibo reaches 8181.
+    var media_service = "http://"+window.location.hostname+":8486/media/photo";
     
     var loop = function() {
         if (image.complete){
